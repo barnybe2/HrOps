@@ -1,0 +1,978 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["auth", "hr", "onboarding"]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model login_history {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String?  @db.Uuid
+  username_attempted String?  @db.VarChar(150)
+  login_status       String   @db.VarChar(50)
+  ip_address         String?  @db.VarChar(100)
+  user_agent         String?  @db.VarChar(1000)
+  device_info        String?  @db.VarChar(500)
+  failure_reason     String?  @db.VarChar(255)
+  attempted_at       DateTime @default(now()) @db.Timestamptz(6)
+  users              users?   @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_login_history_user")
+
+  @@schema("auth")
+}
+
+model password_history {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String   @db.Uuid
+  password_hash String   @db.VarChar(500)
+  changed_at    DateTime @default(now()) @db.Timestamptz(6)
+  users         users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_password_history_user")
+
+  @@schema("auth")
+}
+
+model permissions {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String             @unique @db.VarChar(150)
+  code             String             @unique @db.VarChar(150)
+  module_name      String             @db.VarChar(100)
+  description      String?            @db.VarChar(255)
+  is_active        Boolean            @default(true)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  role_permissions role_permissions[]
+
+  @@schema("auth")
+}
+
+model refresh_tokens {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String    @db.Uuid
+  token_hash     String    @db.VarChar(500)
+  expires_at     DateTime  @db.Timestamptz(6)
+  is_revoked     Boolean   @default(false)
+  revoked_at     DateTime? @db.Timestamptz(6)
+  revoked_reason String?   @db.VarChar(255)
+  device_info    String?   @db.VarChar(500)
+  ip_address     String?   @db.VarChar(100)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  remember_me    Boolean   @default(false)
+  users          users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_refresh_tokens_user")
+
+  @@schema("auth")
+}
+
+model role_permissions {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_permissions_permission")
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_permissions_role")
+
+  @@unique([role_id, permission_id], map: "uq_role_permission")
+  @@schema("auth")
+}
+
+model roles {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                     String                     @unique @db.VarChar(100)
+  code                     String                     @unique @db.VarChar(100)
+  description              String?                    @db.VarChar(255)
+  is_system_role           Boolean                    @default(false)
+  is_active                Boolean                    @default(true)
+  created_at               DateTime                   @default(now()) @db.Timestamptz(6)
+  role_assignment_requests role_assignment_requests[]
+  role_permissions         role_permissions[]
+  users                    users[]
+
+  @@schema("auth")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model users {
+  id                                                                   String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                          String                     @unique @db.Uuid
+  username                                                             String                     @unique @db.VarChar(150)
+  password_hash                                                        String                     @db.VarChar(500)
+  login_attempt_count                                                  Int                        @default(0)
+  is_locked                                                            Boolean                    @default(false)
+  locked_until                                                         DateTime?                  @db.Timestamptz(6)
+  must_change_password                                                 Boolean                    @default(true)
+  password_changed_at                                                  DateTime?                  @db.Timestamptz(6)
+  password_expires_at                                                  DateTime?                  @db.Timestamptz(6)
+  last_login_at                                                        DateTime?                  @db.Timestamptz(6)
+  last_failed_login_at                                                 DateTime?                  @db.Timestamptz(6)
+  is_email_verified                                                    Boolean                    @default(false)
+  is_active                                                            Boolean                    @default(true)
+  created_at                                                           DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at                                                           DateTime                   @default(now()) @db.Timestamptz(6)
+  role_id                                                              String                     @db.Uuid
+  audit_logs                                                           audit_logs[]
+  login_history                                                        login_history[]
+  password_history                                                     password_history[]
+  refresh_tokens                                                       refresh_tokens[]
+  role_assignment_requests_role_assignment_requests_assigned_byTousers role_assignment_requests[] @relation("role_assignment_requests_assigned_byTousers")
+  role_assignment_requests_role_assignment_requests_user_idTousers     role_assignment_requests[] @relation("role_assignment_requests_user_idTousers")
+  employees                                                            employees                  @relation(fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_users_employee")
+  roles                                                                roles                      @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_users_role")
+  notifications                                                        notifications[]
+
+  @@schema("auth")
+}
+
+model employee_position_history {
+  id                                                                     String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                            String             @db.Uuid
+  position_id                                                            String             @db.Uuid
+  organization_node_id                                                   String             @db.Uuid
+  start_date                                                             DateTime           @db.Date
+  end_date                                                               DateTime?          @db.Date
+  change_type                                                            String             @db.VarChar(50)
+  remarks                                                                String?            @db.VarChar(500)
+  approved_by_employee_id                                                String?            @db.Uuid
+  created_at                                                             DateTime           @default(now()) @db.Timestamptz(6)
+  employees_employee_position_history_approved_by_employee_idToemployees employees?         @relation("employee_position_history_approved_by_employee_idToemployees", fields: [approved_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_position_history_approved_by")
+  employees_employee_position_history_employee_idToemployees             employees          @relation("employee_position_history_employee_idToemployees", fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_position_history_employee")
+  organization_nodes                                                     organization_nodes @relation(fields: [organization_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_position_history_org_node")
+  positions                                                              positions          @relation(fields: [position_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_position_history_position")
+
+  @@schema("hr")
+}
+
+model employee_statuses {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String             @unique @db.VarChar(50)
+  code             String             @unique @db.VarChar(50)
+  description      String?            @db.VarChar(255)
+  is_active        Boolean            @default(true)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  employee_history employee_history[]
+  employees        employees[]
+
+  @@schema("hr")
+}
+
+model employees {
+  id                                                                                     String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_code                                                                          String                                     @unique @db.VarChar(50)
+  manual_employee_code                                                                   String?                                    @unique @db.VarChar(50)
+  first_name                                                                             String                                     @db.VarChar(100)
+  middle_name                                                                            String?                                    @db.VarChar(100)
+  last_name                                                                              String                                     @db.VarChar(100)
+  full_name                                                                              String?                                    @default(dbgenerated("((((first_name)::text || ' '::text) || COALESCE(((middle_name)::text || ' '::text), ''::text)) || (last_name)::text)")) @db.VarChar(300)
+  gender                                                                                 String?                                    @db.VarChar(20)
+  birth_date                                                                             DateTime?                                  @db.Date
+  email                                                                                  String?                                    @unique @db.VarChar(150)
+  phone_number                                                                           String?                                    @db.VarChar(30)
+  national_id                                                                            String?                                    @db.VarChar(100)
+  address                                                                                String?                                    @db.VarChar(300)
+  emergency_contact_name                                                                 String?                                    @db.VarChar(150)
+  emergency_contact_phone                                                                String?                                    @db.VarChar(30)
+  hire_date                                                                              DateTime                                   @db.Date
+  probation_end_date                                                                     DateTime?                                  @db.Date
+  employee_status_id                                                                     String                                     @db.Uuid
+  organization_node_id                                                                   String                                     @db.Uuid
+  current_position_id                                                                    String                                     @db.Uuid
+  supervisor_employee_id                                                                 String?                                    @db.Uuid
+  profile_image_url                                                                      String?                                    @db.VarChar(500)
+  hire_type                                                                              String?                                    @db.VarChar(50)
+  termination_date                                                                       DateTime?                                  @db.Date
+  resignation_date                                                                       DateTime?                                  @db.Date
+  is_active                                                                              Boolean                                    @default(true)
+  created_at                                                                             DateTime                                   @default(now()) @db.Timestamptz(6)
+  updated_at                                                                             DateTime                                   @default(now()) @db.Timestamptz(6)
+  tin_number                                                                             String?                                    @db.VarChar(50)
+  pension_number                                                                         String?                                    @db.VarChar(100)
+  role_assignment_requests                                                               role_assignment_requests[]
+  users                                                                                  users?
+  document_template_versions                                                             document_template_versions[]
+  document_templates                                                                     document_templates[]
+  employee_compensation_employee_compensation_approved_by_employee_idToemployees         employee_compensation[]                    @relation("employee_compensation_approved_by_employee_idToemployees")
+  employee_compensation_employee_compensation_employee_idToemployees                     employee_compensation[]                    @relation("employee_compensation_employee_idToemployees")
+  employee_document_versions                                                             employee_document_versions[]
+  employee_documents_employee_documents_employee_idToemployees                           employee_documents[]                       @relation("employee_documents_employee_idToemployees")
+  employee_documents_employee_documents_uploaded_by_employee_idToemployees               employee_documents[]                       @relation("employee_documents_uploaded_by_employee_idToemployees")
+  employee_position_history_employee_position_history_approved_by_employee_idToemployees employee_position_history[]                @relation("employee_position_history_approved_by_employee_idToemployees")
+  employee_position_history_employee_position_history_employee_idToemployees             employee_position_history[]                @relation("employee_position_history_employee_idToemployees")
+  organization_nodes                                                                     organization_nodes                         @relation(fields: [organization_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employees_org_node")
+  positions                                                                              positions                                  @relation(fields: [current_position_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employees_position")
+  employee_statuses                                                                      employee_statuses                          @relation(fields: [employee_status_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employees_status")
+  employees                                                                              employees?                                 @relation("employeesToemployees", fields: [supervisor_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employees_supervisor")
+  other_employees                                                                        employees[]                                @relation("employeesToemployees")
+  organization_node_roles                                                                organization_node_roles[]
+  service_requests_service_requests_approved_by_employee_idToemployees                   service_requests[]                         @relation("service_requests_approved_by_employee_idToemployees")
+  service_requests_service_requests_employee_idToemployees                               service_requests[]                         @relation("service_requests_employee_idToemployees")
+  service_requests_service_requests_revoked_by_employee_idToemployees                    service_requests[]                         @relation("service_requests_revoked_by_employee_idToemployees")
+  employee_onboarding_employee_onboarding_coordinator_employee_idToemployees             employee_onboarding[]                      @relation("employee_onboarding_coordinator_employee_idToemployees")
+  employee_onboarding_employee_onboarding_created_byToemployees                          employee_onboarding[]                      @relation("employee_onboarding_created_byToemployees")
+  employee_onboarding_employee_onboarding_employee_idToemployees                         employee_onboarding[]                      @relation("employee_onboarding_employee_idToemployees")
+  employee_onboarding_documents                                                          employee_onboarding_documents[]
+  employee_onboarding_reviews                                                            employee_onboarding_reviews[]
+  employee_onboarding_tasks_employee_onboarding_tasks_assigned_employee_idToemployees    employee_onboarding_tasks[]                @relation("employee_onboarding_tasks_assigned_employee_idToemployees")
+  employee_onboarding_tasks_employee_onboarding_tasks_completed_byToemployees            employee_onboarding_tasks[]                @relation("employee_onboarding_tasks_completed_byToemployees")
+  onboarding_program_document_requirements                                               onboarding_program_document_requirements[]
+  onboarding_program_task_dependencies                                                   onboarding_program_task_dependencies[]
+  onboarding_program_tasks                                                               onboarding_program_tasks[]
+  onboarding_programs_onboarding_programs_onboarding_coordinator_employee_idToemployees  onboarding_programs[]                      @relation("onboarding_programs_onboarding_coordinator_employee_idToemployees")
+  onboarding_programs_onboarding_programs_created_byToemployees                          onboarding_programs[]                      @relation("onboarding_programs_created_byToemployees")
+  onboarding_task_types                                                                  onboarding_task_types[]
+  review_templates                                                                       review_templates[]
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organization_node_types {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String               @unique @db.VarChar(50)
+  code               String               @unique @db.VarChar(50)
+  description        String?              @db.VarChar(255)
+  hierarchy_order    Int
+  is_active          Boolean              @default(true)
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  organization_nodes organization_nodes[]
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organization_nodes {
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  parent_node_id            String?                     @db.Uuid
+  node_type_id              String                      @db.Uuid
+  name                      String                      @db.VarChar(150)
+  code                      String?                     @db.VarChar(50)
+  description               String?                     @db.VarChar(500)
+  hierarchy_level           Int                         @default(1)
+  is_active                 Boolean                     @default(true)
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  employee_position_history employee_position_history[]
+  employees                 employees[]
+  organization_node_roles   organization_node_roles[]
+  organization_nodes        organization_nodes?         @relation("organization_nodesToorganization_nodes", fields: [parent_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_organization_nodes_parent")
+  other_organization_nodes  organization_nodes[]        @relation("organization_nodesToorganization_nodes")
+  organization_node_types   organization_node_types     @relation(fields: [node_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_organization_nodes_type")
+  employee_onboarding_tasks employee_onboarding_tasks[]
+  onboarding_programs       onboarding_programs[]
+  onboarding_task_types     onboarding_task_types[]
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model organization_role_types {
+  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                    String                    @unique @db.VarChar(100)
+  code                    String                    @unique @db.VarChar(100)
+  description             String?                   @db.VarChar(255)
+  hierarchy_rank          Int?
+  is_active               Boolean                   @default(true)
+  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  organization_node_roles organization_node_roles[]
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model positions {
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title                     String                      @unique @db.VarChar(150)
+  code                      String?                     @unique @db.VarChar(50)
+  description               String?                     @db.VarChar(500)
+  hierarchy_rank            Int
+  grade_level               String?                     @db.VarChar(50)
+  is_managerial             Boolean                     @default(false)
+  is_executive              Boolean                     @default(false)
+  is_active                 Boolean                     @default(true)
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  allowed_headcount         Int                         @default(1)
+  employee_position_history employee_position_history[]
+  employees                 employees[]
+
+  @@schema("hr")
+}
+
+model audit_logs {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String?  @db.Uuid
+  username    String?  @db.VarChar(150)
+  action      String   @db.VarChar(100)
+  entity_type String   @db.VarChar(100)
+  entity_id   String?  @db.Uuid
+  old_values  Json?
+  new_values  Json?
+  ip_address  String?  @db.VarChar(100)
+  user_agent  String?  @db.VarChar(1000)
+  status      String?  @default("SUCCESS") @db.VarChar(50)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  users       users?   @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_audit_user")
+
+  @@schema("auth")
+}
+
+model role_assignment_requests {
+  id                                                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                       String    @db.Uuid
+  user_id                                           String    @db.Uuid
+  status                                            String    @default("PENDING") @db.VarChar(50)
+  assigned_role_id                                  String?   @db.Uuid
+  assigned_by                                       String?   @db.Uuid
+  assigned_at                                       DateTime? @db.Timestamptz(6)
+  created_at                                        DateTime  @default(now()) @db.Timestamptz(6)
+  users_role_assignment_requests_assigned_byTousers users?    @relation("role_assignment_requests_assigned_byTousers", fields: [assigned_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_assignment_requests_assigned_by")
+  employees                                         employees @relation(fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_assignment_requests_employee")
+  roles                                             roles?    @relation(fields: [assigned_role_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_assignment_requests_role")
+  users_role_assignment_requests_user_idTousers     users     @relation("role_assignment_requests_user_idTousers", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_role_assignment_requests_user")
+
+  @@schema("auth")
+}
+
+model organization_node_roles {
+  id                      String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id             String                  @db.Uuid
+  organization_node_id    String                  @db.Uuid
+  role_type_id            String                  @db.Uuid
+  is_primary              Boolean                 @default(true)
+  start_date              DateTime                @default(dbgenerated("CURRENT_DATE")) @db.Date
+  end_date                DateTime?               @db.Date
+  is_active               Boolean                 @default(true)
+  created_at              DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                @default(now()) @db.Timestamptz(6)
+  employees               employees               @relation(fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_org_node_roles_employee")
+  organization_nodes      organization_nodes      @relation(fields: [organization_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_org_node_roles_node")
+  organization_role_types organization_role_types @relation(fields: [role_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_org_node_roles_role_type")
+
+  @@schema("hr")
+}
+
+model employee_compensation {
+  id                                                                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                        String     @db.Uuid
+  basic_salary                                                       Decimal    @db.Decimal(18, 2)
+  currency                                                           String     @default("ETB") @db.VarChar(10)
+  effective_from                                                     DateTime   @db.Date
+  effective_to                                                       DateTime?  @db.Date
+  change_reason                                                      String?    @db.VarChar(100)
+  approved_by_employee_id                                            String?    @db.Uuid
+  is_active                                                          Boolean    @default(true)
+  created_at                                                         DateTime   @default(now()) @db.Timestamptz(6)
+  employees_employee_compensation_approved_by_employee_idToemployees employees? @relation("employee_compensation_approved_by_employee_idToemployees", fields: [approved_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_comp_approved_by")
+  employees_employee_compensation_employee_idToemployees             employees  @relation("employee_compensation_employee_idToemployees", fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_comp_employee")
+
+  @@schema("hr")
+}
+
+model employee_history {
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id         String             @db.Uuid
+  employee_code       String?            @db.VarChar(50)
+  full_name           String?            @db.VarChar(255)
+  email               String?            @db.VarChar(255)
+  status_id           String?            @db.Uuid
+  status_code         String?            @db.VarChar(50)
+  status_name         String?            @db.VarChar(50)
+  archived_reason     String?            @db.VarChar(255)
+  archived_at         DateTime           @default(now()) @db.Timestamptz(6)
+  original_created_at DateTime?          @db.Timestamptz(6)
+  original_updated_at DateTime?          @db.Timestamptz(6)
+  archived_by         String?            @db.Uuid
+  snapshot            Json?
+  employee_statuses   employee_statuses? @relation(fields: [status_id], references: [id], onUpdate: NoAction, map: "fk_employee_history_status")
+
+  @@schema("hr")
+}
+
+model document_types {
+  id                                       String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                                     String                                     @unique @db.VarChar(100)
+  code                                     String                                     @unique @db.VarChar(100)
+  description                              String?                                    @db.VarChar(255)
+  is_mandatory                             Boolean                                    @default(false)
+  is_active                                Boolean                                    @default(true)
+  created_at                               DateTime                                   @default(now()) @db.Timestamptz(6)
+  employee_documents                       employee_documents[]
+  onboarding_program_document_requirements onboarding_program_document_requirements[]
+
+  @@schema("hr")
+}
+
+model employee_document_versions {
+  id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_document_id    String             @db.Uuid
+  version_number          Int
+  file_name               String             @db.VarChar(255)
+  file_path               String             @db.VarChar(1000)
+  uploaded_by_employee_id String             @db.Uuid
+  created_at              DateTime           @default(now()) @db.Timestamptz(6)
+  employee_documents      employee_documents @relation(fields: [employee_document_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_doc_version_document")
+  employees               employees          @relation(fields: [uploaded_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_doc_version_uploaded_by")
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_documents {
+  id                                                              String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                     String                          @db.Uuid
+  document_type_id                                                String                          @db.Uuid
+  file_name                                                       String                          @db.VarChar(255)
+  file_path                                                       String                          @db.VarChar(1000)
+  file_size                                                       BigInt?
+  mime_type                                                       String?                         @db.VarChar(100)
+  document_number                                                 String?                         @db.VarChar(100)
+  issue_date                                                      DateTime?                       @db.Date
+  expiry_date                                                     DateTime?                       @db.Date
+  uploaded_by_employee_id                                         String                          @db.Uuid
+  upload_source                                                   String?                         @default("EMPLOYEE") @db.VarChar(50)
+  status                                                          String?                         @default("PENDING") @db.VarChar(50)
+  remarks                                                         String?                         @db.VarChar(500)
+  is_active                                                       Boolean                         @default(true)
+  created_at                                                      DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at                                                      DateTime                        @default(now()) @db.Timestamptz(6)
+  employee_document_versions                                      employee_document_versions[]
+  employees_employee_documents_employee_idToemployees             employees                       @relation("employee_documents_employee_idToemployees", fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_docs_employee")
+  document_types                                                  document_types                  @relation(fields: [document_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_docs_type")
+  employees_employee_documents_uploaded_by_employee_idToemployees employees                       @relation("employee_documents_uploaded_by_employee_idToemployees", fields: [uploaded_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_docs_uploaded_by")
+  employee_onboarding_documents                                   employee_onboarding_documents[]
+
+  @@schema("hr")
+}
+
+model notifications {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipient_id   String    @db.Uuid
+  recipient_type String    @default("USER") @db.VarChar(50)
+  role_code      String?   @db.VarChar(100)
+  title          String    @db.VarChar(255)
+  message        String    @db.VarChar(1000)
+  type           String    @default("INFO") @db.VarChar(50)
+  link           String?   @db.VarChar(500)
+  entity_type    String?   @db.VarChar(100)
+  entity_id      String?   @db.Uuid
+  is_read        Boolean   @default(false)
+  read_at        DateTime? @db.Timestamptz(6)
+  is_active      Boolean   @default(true)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  users          users     @relation(fields: [recipient_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_notifications_user")
+
+  @@index([is_active], map: "idx_notifications_active")
+  @@index([created_at(sort: Desc)], map: "idx_notifications_created")
+  @@index([is_read], map: "idx_notifications_read")
+  @@index([recipient_id], map: "idx_notifications_recipient")
+  @@index([role_code], map: "idx_notifications_role")
+  @@schema("hr")
+}
+
+model document_templates {
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  service_type_id            String                       @db.Uuid
+  template_name              String                       @db.VarChar(200)
+  template_code              String                       @unique @db.VarChar(100)
+  template_file_name         String                       @db.VarChar(255)
+  template_file_path         String                       @db.VarChar(1000)
+  version_number             Int                          @default(1)
+  is_default                 Boolean                      @default(true)
+  is_active                  Boolean                      @default(true)
+  created_by_employee_id     String?                      @db.Uuid
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  requires_user_input        Boolean?                     @default(false)
+  user_input_fields          Json?                        @default("[]")
+  document_template_versions document_template_versions[]
+  employees                  employees?                   @relation(fields: [created_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_document_templates_created_by")
+  service_types              service_types                @relation(fields: [service_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_document_templates_service_type")
+  service_requests           service_requests[]
+
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model service_requests {
+  id                                                            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                   String              @db.Uuid
+  service_type_id                                               String              @db.Uuid
+  document_template_id                                          String?             @db.Uuid
+  status                                                        String              @default("PENDING") @db.VarChar(50)
+  purpose                                                       String?             @db.VarChar(1000)
+  request_reference                                             String?             @unique @db.VarChar(100)
+  document_number                                               String?             @db.VarChar(100)
+  valid_from                                                    DateTime?           @db.Date
+  valid_to                                                      DateTime?           @db.Date
+  requested_at                                                  DateTime            @default(now()) @db.Timestamptz(6)
+  approved_by_employee_id                                       String?             @db.Uuid
+  approved_at                                                   DateTime?           @db.Timestamptz(6)
+  rejection_reason                                              String?             @db.VarChar(1000)
+  generated_file_name                                           String?             @db.VarChar(255)
+  generated_file_path                                           String?             @db.VarChar(1000)
+  generated_at                                                  DateTime?           @db.Timestamptz(6)
+  revoked_by_employee_id                                        String?             @db.Uuid
+  revoked_at                                                    DateTime?           @db.Timestamptz(6)
+  revocation_reason                                             String?             @db.VarChar(1000)
+  completed_at                                                  DateTime?           @db.Timestamptz(6)
+  created_at                                                    DateTime            @default(now()) @db.Timestamptz(6)
+  user_provided_data                                            Json?
+  revocation_letter_name                                        String?             @db.VarChar(255)
+  revocation_letter_path                                        String?             @db.VarChar(1000)
+  revocation_letter_uploaded_at                                 DateTime?           @db.Timestamptz(6)
+  employees_service_requests_approved_by_employee_idToemployees employees?          @relation("service_requests_approved_by_employee_idToemployees", fields: [approved_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_service_requests_approved_by")
+  employees_service_requests_employee_idToemployees             employees           @relation("service_requests_employee_idToemployees", fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_service_requests_employee")
+  employees_service_requests_revoked_by_employee_idToemployees  employees?          @relation("service_requests_revoked_by_employee_idToemployees", fields: [revoked_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_service_requests_revoked_by")
+  service_types                                                 service_types       @relation(fields: [service_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_service_requests_service_type")
+  document_templates                                            document_templates? @relation(fields: [document_template_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_service_requests_template")
+
+  @@schema("hr")
+}
+
+model service_types {
+  id                                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                               String               @unique @db.VarChar(150)
+  code                               String               @unique @db.VarChar(100)
+  description                        String?              @db.VarChar(500)
+  requires_approval                  Boolean              @default(true)
+  auto_generate                      Boolean              @default(false)
+  is_active                          Boolean              @default(true)
+  created_at                         DateTime             @default(now()) @db.Timestamptz(6)
+  requires_hr_function_head_approval Boolean              @default(false)
+  allow_multiple_active_requests     Boolean              @default(true)
+  requires_previous_revocation       Boolean              @default(false)
+  validity_period_days               Int?
+  document_templates                 document_templates[]
+  service_requests                   service_requests[]
+
+  @@schema("hr")
+}
+
+model document_reference_counters {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prefix      String   @db.VarChar(50)
+  year        Int
+  last_number Int      @default(0)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([prefix, year])
+  @@schema("hr")
+}
+
+model document_template_versions {
+  id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  template_id             String             @db.Uuid
+  version_number          Int
+  template_file_name      String             @db.VarChar(255)
+  template_file_path      String             @db.VarChar(1000)
+  file_size               BigInt?
+  change_note             String?            @db.VarChar(500)
+  uploaded_by_employee_id String?            @db.Uuid
+  created_at              DateTime           @default(now()) @db.Timestamptz(6)
+  document_templates      document_templates @relation(fields: [template_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_template_version_template")
+  employees               employees?         @relation(fields: [uploaded_by_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_template_version_uploaded_by")
+
+  @@index([template_id], map: "idx_template_versions_template")
+  @@index([template_id, version_number(sort: Desc)], map: "idx_template_versions_version")
+  @@schema("hr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_onboarding {
+  id                                                               String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id                                                      String                          @db.Uuid
+  onboarding_program_id                                            String                          @db.Uuid
+  status                                                           String                          @default("DRAFT") @db.VarChar(30)
+  start_date                                                       DateTime?                       @db.Date
+  target_completion_date                                           DateTime?                       @db.Date
+  actual_completion_date                                           DateTime?                       @db.Date
+  coordinator_employee_id                                          String?                         @db.Uuid
+  remarks                                                          String?                         @db.VarChar(1000)
+  created_by                                                       String?                         @db.Uuid
+  created_at                                                       DateTime                        @default(now()) @db.Timestamptz(6)
+  updated_at                                                       DateTime                        @default(now()) @db.Timestamptz(6)
+  employees_employee_onboarding_coordinator_employee_idToemployees employees?                      @relation("employee_onboarding_coordinator_employee_idToemployees", fields: [coordinator_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employee_onboarding_coordinator")
+  employees_employee_onboarding_created_byToemployees              employees?                      @relation("employee_onboarding_created_byToemployees", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employee_onboarding_created_by")
+  employees_employee_onboarding_employee_idToemployees             employees                       @relation("employee_onboarding_employee_idToemployees", fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employee_onboarding_employee")
+  onboarding_programs                                              onboarding_programs             @relation(fields: [onboarding_program_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employee_onboarding_program")
+  employee_onboarding_documents                                    employee_onboarding_documents[]
+  employee_onboarding_reviews                                      employee_onboarding_reviews[]
+  employee_onboarding_tasks                                        employee_onboarding_tasks[]
+
+  @@index([coordinator_employee_id], map: "idx_employee_onboarding_coordinator")
+  @@index([employee_id], map: "idx_employee_onboarding_employee")
+  @@index([onboarding_program_id], map: "idx_employee_onboarding_program")
+  @@index([status], map: "idx_employee_onboarding_status")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_onboarding_documents {
+  id                                         String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_onboarding_id                     String                                   @db.Uuid
+  onboarding_program_document_requirement_id String                                   @db.Uuid
+  employee_document_id                       String?                                  @db.Uuid
+  status                                     String                                   @default("PENDING") @db.VarChar(30)
+  verified_by                                String?                                  @db.Uuid
+  verified_at                                DateTime?                                @db.Timestamptz(6)
+  verification_remarks                       String?                                  @db.VarChar(1000)
+  created_at                                 DateTime                                 @default(now()) @db.Timestamptz(6)
+  updated_at                                 DateTime                                 @default(now()) @db.Timestamptz(6)
+  onboarding_program_document_requirements   onboarding_program_document_requirements @relation(fields: [onboarding_program_document_requirement_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_document_requirement")
+  employee_onboarding                        employee_onboarding                      @relation(fields: [employee_onboarding_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_emp_onboarding_document")
+  employee_documents                         employee_documents?                      @relation(fields: [employee_document_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employee_document")
+  employees                                  employees?                               @relation(fields: [verified_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_verified_by")
+
+  @@index([status], map: "idx_emp_onboarding_document_status")
+  @@index([employee_onboarding_id], map: "idx_emp_onboarding_documents")
+  @@index([employee_document_id], map: "idx_emp_onboarding_employee_document")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_onboarding_review_answers {
+  id                               String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_onboarding_review_id    String                            @db.Uuid
+  review_template_question_id      String                            @db.Uuid
+  selected_option_id               String?                           @db.Uuid
+  question_snapshot                String
+  answer_text                      String?
+  answered_at                      DateTime                          @default(now()) @db.Timestamptz(6)
+  review_template_question_options review_template_question_options? @relation(fields: [selected_option_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_review_answer_option")
+  review_template_questions        review_template_questions         @relation(fields: [review_template_question_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_review_answer_question")
+  employee_onboarding_reviews      employee_onboarding_reviews       @relation(fields: [employee_onboarding_review_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_review_answer_review")
+
+  @@unique([employee_onboarding_review_id, review_template_question_id], map: "uq_review_answer")
+  @@index([selected_option_id], map: "idx_review_answers_option")
+  @@index([review_template_question_id], map: "idx_review_answers_question")
+  @@index([employee_onboarding_review_id], map: "idx_review_answers_review")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_onboarding_reviews {
+  id                                 String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_onboarding_id             String                               @db.Uuid
+  review_template_id                 String                               @db.Uuid
+  due_date                           DateTime?                            @db.Date
+  submitted_at                       DateTime?                            @db.Timestamptz(6)
+  reviewed_at                        DateTime?                            @db.Timestamptz(6)
+  reviewed_by                        String?                              @db.Uuid
+  status                             String                               @default("NOT_STARTED") @db.VarChar(30)
+  overall_comment                    String?                              @db.VarChar(2000)
+  created_at                         DateTime                             @default(now()) @db.Timestamptz(6)
+  updated_at                         DateTime                             @default(now()) @db.Timestamptz(6)
+  employee_onboarding_review_answers employee_onboarding_review_answers[]
+  employee_onboarding                employee_onboarding                  @relation(fields: [employee_onboarding_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_emp_review_onboarding")
+  employees                          employees?                           @relation(fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_review_reviewed_by")
+  review_templates                   review_templates                     @relation(fields: [review_template_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_review_template")
+
+  @@unique([employee_onboarding_id, review_template_id], map: "uq_employee_review")
+  @@index([due_date], map: "idx_emp_review_due_date")
+  @@index([employee_onboarding_id], map: "idx_emp_review_onboarding")
+  @@index([status], map: "idx_emp_review_status")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model employee_onboarding_tasks {
+  id                                                                  String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_onboarding_id                                              String                   @db.Uuid
+  onboarding_program_task_id                                          String                   @db.Uuid
+  owner_node_id                                                       String                   @db.Uuid
+  assigned_employee_id                                                String?                  @db.Uuid
+  status                                                              String                   @default("NOT_STARTED") @db.VarChar(30)
+  is_blocked                                                          Boolean                  @default(false)
+  planned_start_date                                                  DateTime?                @db.Date
+  actual_start_date                                                   DateTime?                @db.Date
+  due_date                                                            DateTime?                @db.Date
+  completed_date                                                      DateTime?                @db.Date
+  completion_percentage                                               Decimal                  @default(0) @db.Decimal(5, 2)
+  remarks                                                             String?                  @db.VarChar(1000)
+  completion_remarks                                                  String?                  @db.VarChar(1000)
+  completed_by                                                        String?                  @db.Uuid
+  created_at                                                          DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at                                                          DateTime                 @default(now()) @db.Timestamptz(6)
+  employees_employee_onboarding_tasks_assigned_employee_idToemployees employees?               @relation("employee_onboarding_tasks_assigned_employee_idToemployees", fields: [assigned_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_task_assigned_employee")
+  employees_employee_onboarding_tasks_completed_byToemployees         employees?               @relation("employee_onboarding_tasks_completed_byToemployees", fields: [completed_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_task_completed_by")
+  employee_onboarding                                                 employee_onboarding      @relation(fields: [employee_onboarding_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_emp_task_onboarding")
+  organization_nodes                                                  organization_nodes       @relation(fields: [owner_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_task_owner_node")
+  onboarding_program_tasks                                            onboarding_program_tasks @relation(fields: [onboarding_program_task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_emp_task_program_task")
+
+  @@index([assigned_employee_id], map: "idx_employee_task_assignee")
+  @@index([is_blocked], map: "idx_employee_task_blocked")
+  @@index([due_date], map: "idx_employee_task_due_date")
+  @@index([employee_onboarding_id], map: "idx_employee_task_onboarding")
+  @@index([owner_node_id], map: "idx_employee_task_owner")
+  @@index([status], map: "idx_employee_task_status")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_program_document_requirements {
+  id                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  onboarding_program_id         String                          @db.Uuid
+  document_type_id              String                          @db.Uuid
+  is_mandatory                  Boolean                         @default(true)
+  due_after_days                Int                             @default(0)
+  remarks                       String?                         @db.VarChar(500)
+  created_by                    String?                         @db.Uuid
+  created_at                    DateTime                        @default(now()) @db.Timestamptz(6)
+  employee_onboarding_documents employee_onboarding_documents[]
+  employees                     employees?                      @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_document_created_by")
+  onboarding_programs           onboarding_programs             @relation(fields: [onboarding_program_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_program_document_program")
+  document_types                document_types                  @relation(fields: [document_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_document_type")
+
+  @@unique([onboarding_program_id, document_type_id], map: "uq_program_document")
+  @@index([onboarding_program_id], map: "idx_program_document_program")
+  @@index([document_type_id], map: "idx_program_document_type")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_program_task_dependencies {
+  id                                                                                                                 String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  onboarding_program_task_id                                                                                         String                   @db.Uuid
+  depends_on_program_task_id                                                                                         String                   @db.Uuid
+  dependency_type                                                                                                    String                   @default("FS") @db.VarChar(2)
+  dependency_reason                                                                                                  String?                  @db.VarChar(255)
+  created_by                                                                                                         String?                  @db.Uuid
+  created_at                                                                                                         DateTime                 @default(now()) @db.Timestamptz(6)
+  employees                                                                                                          employees?               @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_dependency_created_by")
+  onboarding_program_tasks_onboarding_program_task_dependencies_depends_on_program_task_idToonboarding_program_tasks onboarding_program_tasks @relation("onboarding_program_task_dependencies_depends_on_program_task_idToonboarding_program_tasks", fields: [depends_on_program_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_dependency_parent_task")
+  onboarding_program_tasks_onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks onboarding_program_tasks @relation("onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks", fields: [onboarding_program_task_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_dependency_task")
+
+  @@unique([onboarding_program_task_id, depends_on_program_task_id], map: "uq_program_task_dependency")
+  @@index([depends_on_program_task_id], map: "idx_program_task_dependency_parent")
+  @@index([onboarding_program_task_id], map: "idx_program_task_dependency_task")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_program_tasks {
+  id                                                                                                                             String                                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  onboarding_program_id                                                                                                          String                                        @db.Uuid
+  task_type_id                                                                                                                   String                                        @db.Uuid
+  sequence_no                                                                                                                    Int
+  due_after_days                                                                                                                 Int?
+  priority_id                                                                                                                    String?                                       @db.Uuid
+  is_mandatory                                                                                                                   Boolean                                       @default(true)
+  is_active                                                                                                                      Boolean                                       @default(true)
+  remarks                                                                                                                        String?                                       @db.VarChar(500)
+  created_by                                                                                                                     String?                                       @db.Uuid
+  created_at                                                                                                                     DateTime                                      @default(now()) @db.Timestamptz(6)
+  updated_at                                                                                                                     DateTime                                      @default(now()) @db.Timestamptz(6)
+  employee_onboarding_tasks                                                                                                      employee_onboarding_tasks[]
+  onboarding_program_review_question_mappings                                                                                    onboarding_program_review_question_mappings[]
+  onboarding_program_task_dependencies_onboarding_program_task_dependencies_depends_on_program_task_idToonboarding_program_tasks onboarding_program_task_dependencies[]        @relation("onboarding_program_task_dependencies_depends_on_program_task_idToonboarding_program_tasks")
+  onboarding_program_task_dependencies_onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks onboarding_program_task_dependencies[]        @relation("onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks")
+  employees                                                                                                                      employees?                                    @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_task_created_by")
+  task_priorities                                                                                                                task_priorities?                              @relation(fields: [priority_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_task_priority")
+  onboarding_programs                                                                                                            onboarding_programs                           @relation(fields: [onboarding_program_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_program_task_program")
+  onboarding_task_types                                                                                                          onboarding_task_types                         @relation(fields: [task_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_task_type")
+  review_template_questions                                                                                                      review_template_questions[]
+
+  @@unique([onboarding_program_id, task_type_id], map: "uq_program_task")
+  @@index([is_active], map: "idx_program_tasks_active")
+  @@index([priority_id], map: "idx_program_tasks_priority")
+  @@index([onboarding_program_id], map: "idx_program_tasks_program")
+  @@index([onboarding_program_id, sequence_no], map: "idx_program_tasks_sequence")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_programs {
+  id                                                                          String                                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                                                                        String                                     @db.VarChar(50)
+  name                                                                        String                                     @db.VarChar(150)
+  description                                                                 String?
+  version_no                                                                  Int                                        @default(1)
+  duration_days                                                               Int                                        @default(30)
+  onboarding_coordinator_node_id                                              String?                                    @db.Uuid
+  onboarding_coordinator_employee_id                                          String?                                    @db.Uuid
+  is_active                                                                   Boolean                                    @default(true)
+  created_by                                                                  String?                                    @db.Uuid
+  created_at                                                                  DateTime                                   @default(now()) @db.Timestamptz(6)
+  updated_at                                                                  DateTime                                   @default(now()) @db.Timestamptz(6)
+  employee_onboarding                                                         employee_onboarding[]
+  onboarding_program_document_requirements                                    onboarding_program_document_requirements[]
+  onboarding_program_review_links                                             onboarding_program_review_links[]
+  onboarding_program_tasks                                                    onboarding_program_tasks[]
+  employees_onboarding_programs_onboarding_coordinator_employee_idToemployees employees?                                 @relation("onboarding_programs_onboarding_coordinator_employee_idToemployees", fields: [onboarding_coordinator_employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_coordinator_employee")
+  organization_nodes                                                          organization_nodes?                        @relation(fields: [onboarding_coordinator_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_coordinator_node")
+  employees_onboarding_programs_created_byToemployees                         employees?                                 @relation("onboarding_programs_created_byToemployees", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_program_created_by")
+
+  @@unique([code, version_no], map: "uq_onboarding_program_code_version")
+  @@index([is_active], map: "idx_onboarding_program_active")
+  @@index([onboarding_coordinator_employee_id], map: "idx_onboarding_program_coordinator_employee")
+  @@index([onboarding_coordinator_node_id], map: "idx_onboarding_program_coordinator_node")
+  @@index([name], map: "idx_onboarding_program_name")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model onboarding_task_types {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                     String                     @unique @db.VarChar(50)
+  name                     String                     @db.VarChar(150)
+  description              String?
+  owner_node_id            String                     @db.Uuid
+  priority_id              String                     @db.Uuid
+  estimated_hours          Decimal                    @default(1) @db.Decimal(6, 2)
+  requires_evidence        Boolean                    @default(false)
+  is_mandatory             Boolean                    @default(true)
+  is_active                Boolean                    @default(true)
+  created_by               String?                    @db.Uuid
+  created_at               DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime                   @default(now()) @db.Timestamptz(6)
+  default_due_days         Int                        @default(0)
+  task_type_category_id    String?                    @db.Uuid
+  onboarding_program_tasks onboarding_program_tasks[]
+  employees                employees?                 @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_created_by")
+  organization_nodes       organization_nodes         @relation(fields: [owner_node_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_owner")
+  task_priorities          task_priorities            @relation(fields: [priority_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_task_priority")
+  task_type_categories     task_type_categories?      @relation(fields: [task_type_category_id], references: [id], onUpdate: NoAction, map: "fk_task_type_category")
+
+  @@index([is_active], map: "idx_task_type_active")
+  @@index([owner_node_id], map: "idx_task_type_owner")
+  @@index([priority_id], map: "idx_task_type_priority")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model review_template_question_options {
+  id                                 String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  review_template_question_id        String                               @db.Uuid
+  option_value                       String                               @db.VarChar(100)
+  option_label                       String                               @db.VarChar(255)
+  display_order                      Int
+  is_active                          Boolean                              @default(true)
+  created_at                         DateTime                             @default(now()) @db.Timestamptz(6)
+  employee_onboarding_review_answers employee_onboarding_review_answers[]
+  review_template_questions          review_template_questions            @relation(fields: [review_template_question_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_question_option_question")
+
+  @@unique([review_template_question_id, option_value], map: "uq_question_option")
+  @@index([review_template_question_id, display_order], map: "idx_question_options_order")
+  @@index([review_template_question_id], map: "idx_question_options_question")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model review_template_questions {
+  id                                          String                                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  review_template_id                          String                                        @db.Uuid
+  question                                    String
+  answer_type                                 String                                        @db.VarChar(30)
+  is_required                                 Boolean                                       @default(true)
+  sequence_no                                 Int
+  created_at                                  DateTime                                      @default(now()) @db.Timestamptz(6)
+  help_text                                   String?                                       @db.VarChar(500)
+  responding_program_task_id                  String?                                       @db.Uuid
+  employee_onboarding_review_answers          employee_onboarding_review_answers[]
+  onboarding_program_review_question_mappings onboarding_program_review_question_mappings[]
+  review_template_question_options            review_template_question_options[]
+  onboarding_program_tasks                    onboarding_program_tasks?                     @relation(fields: [responding_program_task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_review_question_program_task")
+  review_templates                            review_templates                              @relation(fields: [review_template_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_review_question_template")
+
+  @@index([review_template_id, sequence_no], map: "idx_review_questions_sequence")
+  @@index([review_template_id], map: "idx_review_questions_template")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model review_templates {
+  id                              String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                            String                            @unique @db.VarChar(50)
+  name                            String                            @db.VarChar(150)
+  description                     String?
+  trigger_after_days              Int
+  is_mandatory                    Boolean                           @default(true)
+  is_active                       Boolean                           @default(true)
+  created_by                      String?                           @db.Uuid
+  created_at                      DateTime                          @default(now()) @db.Timestamptz(6)
+  updated_at                      DateTime                          @default(now()) @db.Timestamptz(6)
+  trigger_type                    String                            @default("AFTER_DAYS") @db.VarChar(30)
+  employee_onboarding_reviews     employee_onboarding_reviews[]
+  onboarding_program_review_links onboarding_program_review_links[]
+  review_template_questions       review_template_questions[]
+  employees                       employees?                        @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_review_template_created_by")
+
+  @@index([is_active], map: "idx_review_templates_active")
+  @@index([trigger_after_days], map: "idx_review_templates_trigger")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_priorities {
+  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                     String                     @unique @db.VarChar(30)
+  name                     String                     @db.VarChar(100)
+  description              String?                    @db.VarChar(255)
+  display_order            Int                        @default(1)
+  sla_multiplier           Decimal                    @default(1.00) @db.Decimal(5, 2)
+  color                    String?                    @db.VarChar(20)
+  is_active                Boolean                    @default(true)
+  created_at               DateTime                   @default(now()) @db.Timestamptz(6)
+  onboarding_program_tasks onboarding_program_tasks[]
+  onboarding_task_types    onboarding_task_types[]
+
+  @@index([display_order], map: "idx_task_priorities_display")
+  @@schema("onboarding")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model task_statuses {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String   @unique @db.VarChar(30)
+  name          String   @db.VarChar(100)
+  description   String?  @db.VarChar(255)
+  display_order Int      @default(1)
+  color         String?  @db.VarChar(20)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([display_order], map: "idx_task_status_display")
+  @@schema("onboarding")
+}
+
+model onboarding_program_review_links {
+  id                                          String                                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  onboarding_program_id                       String                                        @db.Uuid
+  review_template_id                          String                                        @db.Uuid
+  link_scope                                  String                                        @default("PROGRAM") @db.VarChar(20)
+  linked_task_type_id                         String?                                       @db.Uuid
+  created_at                                  DateTime?                                     @default(now()) @db.Timestamptz(6)
+  onboarding_programs                         onboarding_programs                           @relation(fields: [onboarding_program_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_review_link_program")
+  review_templates                            review_templates                              @relation(fields: [review_template_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_review_link_template")
+  onboarding_program_review_question_mappings onboarding_program_review_question_mappings[]
+
+  @@unique([onboarding_program_id, review_template_id], map: "uq_program_review_link")
+  @@schema("onboarding")
+}
+
+model onboarding_program_review_question_mappings {
+  id                                String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  onboarding_program_review_link_id String                          @db.Uuid
+  review_template_question_id       String                          @db.Uuid
+  responding_program_task_id        String?                         @db.Uuid
+  created_at                        DateTime?                       @default(now()) @db.Timestamptz(6)
+  onboarding_program_tasks          onboarding_program_tasks?       @relation(fields: [responding_program_task_id], references: [id], onUpdate: NoAction, map: "fk_qmap_program_task")
+  review_template_questions         review_template_questions       @relation(fields: [review_template_question_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_qmap_question")
+  onboarding_program_review_links   onboarding_program_review_links @relation(fields: [onboarding_program_review_link_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_qmap_review_link")
+
+  @@unique([onboarding_program_review_link_id, review_template_question_id], map: "uq_program_review_question_map")
+  @@schema("onboarding")
+}
+
+model task_type_categories {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String                  @unique @db.VarChar(100)
+  code                  String                  @unique @db.VarChar(50)
+  description           String?                 @db.VarChar(255)
+  color                 String?                 @db.VarChar(20)
+  display_order         Int?                    @default(1)
+  is_active             Boolean?                @default(true)
+  created_at            DateTime?               @default(now()) @db.Timestamptz(6)
+  onboarding_task_types onboarding_task_types[]
+
+  @@schema("onboarding")
+}
