@@ -11,6 +11,8 @@ export interface JwtPayload {
   username: string;
   employeeId: string;
   role: string;
+  organizationNodeCode?: string;
+  isITDepartment?: boolean;
   iat?: number;
   exp?: number;
 }
@@ -30,6 +32,9 @@ export interface AuthUser {
   roleId: string;
   employeeId: string;
   permissions: string[];
+  organizationNodeCode?: string;
+  organizationNodeName?: string;
+  isITDepartment?: boolean;
 }
 
 // =========================
@@ -62,6 +67,50 @@ export interface LoginAttemptData {
 }
 
 // =========================
+// ORGANIZATION NODE INFO
+// =========================
+export interface OrganizationNodeInfo {
+  id: string;
+  code: string | null;
+  name: string;
+  node_type_id: string;
+  organization_node_types?: {
+    code: string;
+    name: string;
+  };
+}
+
+// =========================
+// ORGANIZATION NODE ROLE INFO
+// =========================
+export interface OrganizationNodeRoleInfo {
+  id: string;
+  organization_node_id: string;
+  role_type_id: string;
+  is_primary: boolean;
+  is_active: boolean;
+  organization_nodes: OrganizationNodeInfo;
+  organization_role_types: {
+    code: string;
+    name: string;
+  };
+}
+
+// =========================
+// EMPLOYEE INFO
+// =========================
+export interface EmployeeInfo {
+  id: string;
+  employee_code: string;
+  first_name: string;
+  last_name: string;
+  full_name: string | null;
+  organization_node_id: string;
+  organization_nodes: OrganizationNodeInfo;
+  organization_node_roles: OrganizationNodeRoleInfo[];
+}
+
+// =========================
 // USER WITH ROLE (FROM PRISMA)
 // =========================
 export interface UserWithRole {
@@ -83,6 +132,7 @@ export interface UserWithRole {
   updated_at: Date;
   role_id: string;
   roles: RoleWithPermissions;
+  employees?: EmployeeInfo;
 }
 
 export interface RoleWithPermissions {

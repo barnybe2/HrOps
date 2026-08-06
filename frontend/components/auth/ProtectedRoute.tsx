@@ -26,4 +26,4 @@ export default function ProtectedRoute({
   if (!ready) return null;
 
   return <>{children}</>;
-}
+} 

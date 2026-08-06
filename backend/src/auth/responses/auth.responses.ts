@@ -39,6 +39,9 @@ export interface UserResponseData {
   role: string;
   roleName: string;
   permissions: string[];
+  organizationNodeCode?: string;
+  organizationNodeName?: string;
+  isITDepartment?: boolean;
 }
 
 // =========================

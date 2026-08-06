@@ -27,7 +27,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { LogoutDto } from './dto/logout.dto';
 
-// Interfaces - use 'import type' for decorated signatures
+// Interfaces
 import type { AuthUser } from './interfaces/auth.interfaces';
 
 // Responses
@@ -213,5 +213,27 @@ export class AuthController {
       ...user,
       permissions,
     });
+  }
+
+  // =========================
+  // ROLE SWITCH: VERIFY ADMIN PASSWORD
+  // =========================
+  @UseGuards(JwtAuthGuard)
+  @Post('verify-admin-password')
+  @HttpCode(HttpStatus.OK)
+  async verifyAdminPassword(
+    @CurrentUser('userId') userId: string,
+    @Body() body: { password: string },
+  ) {
+    return this.authService.verifyAdminPasswordForSwitch(userId, body.password);
+  }
+
+  // =========================
+  // ROLE SWITCH: GET PERMISSIONS FOR A ROLE CODE
+  // =========================
+  @UseGuards(JwtAuthGuard)
+  @Get('role-permissions/:roleCode')
+  async getRolePermissionsByCode(@Param('roleCode') roleCode: string) {
+    return this.authService.getPermissionsByRoleCode(roleCode);
   }
 }
