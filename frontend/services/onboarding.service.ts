@@ -35,6 +35,11 @@ export const getMyOnboardingTasks = async () => {
   return r.data;
 };
 
+export const getITDepartmentTasks = async () => {
+  const r = await api.get('/onboarding/it-tasks');
+  return r.data;
+};
+
 export const updateTaskStatus = async (taskId: string, data: { status: string; completion_percentage: number; remarks?: string }) => {
   const r = await api.patch(`/onboarding/tasks/${taskId}/status`, data);
   return r.data;
@@ -45,8 +50,23 @@ export const checkAdminTask = async (taskId: string) => {
   return r.data;
 };
 
-export const adminCompleteTask = async (taskId: string, data: { username: string; role_id: string; remarks?: string }) => {
+export const checkTaskDependencies = async (taskId: string) => {
+  const r = await api.get(`/onboarding/tasks/${taskId}/dependencies`);
+  return r.data;
+};
+
+export const adminCompleteTask = async (taskId: string, data: { username: string; role_id: string; email?: string; remarks?: string }) => {
   const r = await api.patch(`/onboarding/tasks/${taskId}/admin-complete`, data);
+  return r.data;
+};
+
+export const itCompleteTask = async (taskId: string, data: { email: string; status: string; completion_percentage: number; remarks?: string }) => {
+  const r = await api.patch(`/onboarding/tasks/${taskId}/it-complete`, data);
+  return r.data;
+};
+
+export const getTaskEmployeeEmail = async (taskId: string) => {
+  const r = await api.get(`/onboarding/tasks/${taskId}/employee-email`);
   return r.data;
 };
 

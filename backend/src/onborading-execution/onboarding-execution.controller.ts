@@ -16,6 +16,7 @@ import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { AssignOnboardingDto } from './dto/assign-onboarding.dto';
 import { AdminTaskCompletionDto } from './dto/admin-task-completion.dto';
+import { ITTaskCompletionDto } from './dto/it-task-completion.dto';
 import { UsernameConfigDto } from './dto/username-config.dto';
 
 @Controller('onboarding')
@@ -91,6 +92,12 @@ export class OnboardingExecutionController {
     return this.service.debugMyTasks(this.getUserId(req));
   }
 
+  @Get('it-tasks')
+  @RequirePermissions('MANAGE_USERS')
+  getITDepartmentTasks(@Req() req: Request) {
+    return this.service.getITDepartmentTasks(this.getUserId(req));
+  }
+
   @Get('overdue-check')
   @RequirePermissions('VIEW_ONBOARDING')
   checkOverdueTasks() {
@@ -102,10 +109,21 @@ export class OnboardingExecutionController {
     return this.service.checkIfAdminTask(taskId, this.getUserId(req));
   }
 
+  @Get('tasks/:taskId/dependencies')
+  checkTaskDependencies(@Param('taskId') taskId: string) {
+    return this.service.getTaskDependencyStatus(taskId);
+  }
+
+  @Get('tasks/:taskId/employee-email')
+  getTaskEmployeeEmail(@Param('taskId') taskId: string) {
+    return this.service.getTaskEmployeeEmail(taskId);
+  }
+
   @Patch('tasks/:taskId/status')
   updateTaskStatus(
     @Param('taskId') taskId: string,
-    @Body() body: { status: string; completion_percentage: number; remarks?: string },
+    @Body()
+    body: { status: string; completion_percentage: number; remarks?: string },
     @Req() req: Request,
   ) {
     return this.service.updateTaskStatus(
@@ -125,6 +143,16 @@ export class OnboardingExecutionController {
     @Req() req: Request,
   ) {
     return this.service.adminCompleteTask(taskId, dto, this.getActor(req));
+  }
+
+  @Patch('tasks/:taskId/it-complete')
+  @RequirePermissions('MANAGE_USERS')
+  itCompleteTask(
+    @Param('taskId') taskId: string,
+    @Body() dto: ITTaskCompletionDto,
+    @Req() req: Request,
+  ) {
+    return this.service.itCompleteTask(taskId, dto, this.getActor(req));
   }
 
   @Get(':id')
