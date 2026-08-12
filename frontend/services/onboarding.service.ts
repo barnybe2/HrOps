@@ -94,3 +94,19 @@ export const getUsernameSuggestions = async (employeeId: string) => {
   const r = await api.get(`/onboarding/username-suggestions/${employeeId}`);
   return r.data;
 };
+
+export const resendActivationEmail = async (userId: string) => {
+  const r = await api.post('/auth/activate/resend', { userId });
+  return r.data;
+};
+
+export const getActivationStatus = async (userId: string) => {
+  const r = await api.get(`/auth/activate/status/${userId}`);
+  return r.data;
+};
+
+export const getInvitedUsers = async () => {
+  const r = await api.get('/auth/invited-users');
+  return r.data;
+};
+

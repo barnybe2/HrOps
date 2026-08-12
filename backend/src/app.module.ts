@@ -26,6 +26,8 @@ import { DocumentSigningModule } from './document-generator/security/document-si
 import { ProfileModule } from './profiles/profile.module';
 import { OnboardingManagementModule } from './onborading-management/onboarding-management.module';
 import { OnboardingExecutionModule } from './onborading-execution/onboarding-execution.module';
+import { MailModule } from './mail/mail.module';
+import { UserOnboardingModule } from './user-onboarding/user-onboarding.module';
 
 @Module({
   imports: [
@@ -60,6 +62,8 @@ import { OnboardingExecutionModule } from './onborading-execution/onboarding-exe
     ProfileModule,
     OnboardingManagementModule,
     OnboardingExecutionModule,
+    MailModule,
+     UserOnboardingModule,
   ],
 })
 export class AppModule {}

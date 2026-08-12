@@ -6,6 +6,7 @@ import {
   FileText, Check, AlertTriangle, Zap, Info, User, PlayCircle,
   ListChecks, Building2, Circle, Flag, Pause, SkipForward, ArrowRight,
   Settings, Shield, RefreshCw, Lock, Eye, EyeOff, AlertCircle, Monitor,
+  UserCog, Send,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
@@ -25,6 +26,7 @@ import ChangePasswordModal from '@/components/auth/ChangePasswordModal';
 import OnboardingDetailModal from '@/components/onboarding/OnboardingDetailModal';
 import TaskStatusUpdateModal from '@/components/onboarding/TaskStatusUpdateModal';
 import UsernameConfigModal from '@/components/onboarding/UsernameConfigModal';
+import PendingActivationsModal from '@/components/onboarding/PendingActivationsModal';
 
 function isActionRequired(type: string): boolean { return type === 'ACTION_REQUIRED'; }
 
@@ -63,6 +65,8 @@ export default function Header() {
   const [taskToUpdate, setTaskToUpdate] = useState<any>(null);
   const [onboardingSubTab, setOnboardingSubTab] = useState<'my-tasks' | 'it-tasks' | 'overview'>('my-tasks');
   const [showUsernameConfig, setShowUsernameConfig] = useState(false);
+  const [showPendingActivations, setShowPendingActivations] = useState(false);
+  const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
   const [showRoleSwitchMenu, setShowRoleSwitchMenu] = useState(false);
 
   const [showAdminPasswordModal, setShowAdminPasswordModal] = useState(false);
@@ -77,6 +81,7 @@ export default function Header() {
   const menuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const roleSwitchRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
   const adminPasswordInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
@@ -94,7 +99,6 @@ export default function Header() {
   const showSwitchButton = canSwitchRole();
   const switched = user?.isRoleSwitched || false;
 
-  // Separate tasks: own tasks vs IT department tasks
   const isITNodeTask = (task: any): boolean => {
     const nodeCode = (task.organization_nodes?.code || '').toUpperCase().trim();
     return IT_NODE_CODES.some(c => c.toUpperCase() === nodeCode);
@@ -177,7 +181,7 @@ export default function Header() {
   const handleTaskAction = (task: any) => { setNotifOpen(false); setTaskToUpdate(task); setTaskUpdateOpen(true); };
   const handleTaskUpdateSuccess = () => { setTaskUpdateOpen(false); setTaskToUpdate(null); loadMyTasks(); loadNotifications(); loadUnreadCount(); if (canViewOnboarding) loadOnboardings(); };
 
-  useEffect(() => { const h = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setOpen(false); if (!notifRef.current?.contains(e.target as Node)) setNotifOpen(false); if (!roleSwitchRef.current?.contains(e.target as Node)) setShowRoleSwitchMenu(false); }; document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h); }, []);
+  useEffect(() => { const h = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setOpen(false); if (!notifRef.current?.contains(e.target as Node)) setNotifOpen(false); if (!roleSwitchRef.current?.contains(e.target as Node)) setShowRoleSwitchMenu(false); if (!settingsRef.current?.contains(e.target as Node)) setShowSettingsDropdown(false); }; document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h); }, []);
 
   const getGreeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 18 ? 'Good Afternoon' : 'Good Evening'; };
   const getInitials = () => { if (!username) return 'U'; const p = username.split('.'); return p.length >= 2 ? `${p[0][0]}${p[1][0]}`.toUpperCase() : username[0]?.toUpperCase() || 'U'; };
@@ -222,7 +226,6 @@ export default function Header() {
     return <>{pending.length > 0 && <div style={{ padding: '8px 16px 4px', fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Action Required ({pending.length})</div>}{pending.map(renderTask)}{done.length > 0 && <div style={{ padding: '8px 16px 4px', fontSize: 10, fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Completed</div>}{done.map(renderTask)}</>;
   };
 
-  // Determine if admin should see IT Tasks tab
   const showITTasksTab = isSuperAdmin && itTasks.length > 0;
   const showOnboardingTab = canViewOnboarding || totalPendingTaskCount > 0 || showITTasksTab;
   const showOnboardingOverview = canViewOnboarding;
@@ -249,7 +252,22 @@ export default function Header() {
             {showRoleSwitchMenu && !isSwitchingRole && <div style={{ position: 'absolute', right: 0, marginTop: 8, width: 280, backgroundColor: '#0d1424', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, boxShadow: '0 16px 32px rgba(0,0,0,0.4)', overflow: 'hidden', zIndex: 60 }}><div style={{ padding: '12px 14px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}><p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Switch View</p><p style={{ margin: '4px 0 0', fontSize: 10, color: '#475569' }}>Current: <span style={{ color: switched ? '#fbbf24' : '#60a5fa', fontWeight: 600 }}>{user?.roleName || roleCode}</span>{switched && <span style={{ color: '#334155' }}> (original: {user?.originalRoleName || user?.originalRoleCode})</span>}</p>{isITUser && !isAdminUser && !switched && <p style={{ margin: '3px 0 0', fontSize: 9, color: '#3b82f6', display: 'flex', alignItems: 'center', gap: 3 }}><Building2 size={8} /> IT Department — Password required for admin access</p>}</div>{switchError && <div style={{ padding: '8px 14px', backgroundColor: 'rgba(239,68,68,0.1)', borderBottom: '1px solid rgba(239,68,68,0.2)' }}><p style={{ margin: 0, fontSize: 10, color: '#f87171', display: 'flex', alignItems: 'center', gap: 4 }}><AlertCircle size={10} /> {switchError}</p></div>}<div style={{ padding: '6px 0' }}>{!(isSuperAdmin && !switched) && <button type="button" onClick={() => handleRoleSwitch('admin')} disabled={isSwitchingRole} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', transition: 'background-color 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.08)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}><div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg, rgba(139,92,246,0.15), rgba(99,102,241,0.15))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Shield size={14} style={{ color: '#a78bfa' }} /></div><div style={{ flex: 1 }}><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: 6 }}>Administrator{requiresPasswordForAdminSwitch() && <Lock size={10} style={{ color: '#f59e0b' }} />}</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>{requiresPasswordForAdminSwitch() ? 'Requires admin password' : 'Full admin access & controls'}</p></div></button>}{isSuperAdmin && !switched && <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', opacity: 0.6 }}><div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg, rgba(139,92,246,0.15), rgba(99,102,241,0.15))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Shield size={14} style={{ color: '#a78bfa' }} /></div><div><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#334155' }}>Administrator</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>Full admin access & controls</p></div><span style={{ marginLeft: 'auto', fontSize: 8, fontWeight: 700, padding: '2px 6px', borderRadius: 3, backgroundColor: 'rgba(59,130,246,0.12)', color: '#60a5fa' }}>ACTIVE</span></div>}<button type="button" onClick={() => handleRoleSwitch('user')} disabled={isSwitchingRole} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', transition: 'background-color 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(34,197,94,0.06)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}><div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(34,197,94,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><User size={14} style={{ color: '#4ade80' }} /></div><div><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>User View</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>Standard employee experience</p></div></button>{switched && <><div style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.06)', margin: '4px 14px' }} /><button type="button" onClick={() => handleRoleSwitch('original')} disabled={isSwitchingRole} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', transition: 'background-color 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(245,158,11,0.06)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}><div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(245,158,11,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><RefreshCw size={14} style={{ color: '#fbbf24' }} /></div><div><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#fbbf24' }}>Switch Back</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>Return to {user?.originalRoleName || user?.originalRoleCode}</p></div></button></>}</div><div style={{ padding: '8px 14px', borderTop: '1px solid rgba(255,255,255,0.06)', backgroundColor: 'rgba(0,0,0,0.15)' }}><p style={{ margin: 0, fontSize: 9, color: '#334155', lineHeight: 1.4 }}>{isITUser && !isAdminUser ? 'IT users require admin password verification.' : 'Role switching is session-only.'}</p></div></div>}
           </div>}
 
-          {showSettingsButton && <button type="button" onClick={() => setShowUsernameConfig(true)} title="Account Settings" style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', backgroundColor: 'transparent', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, cursor: 'pointer', transition: 'all 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.1)'; e.currentTarget.style.color = '#a78bfa'; e.currentTarget.style.borderColor = 'rgba(139,92,246,0.3)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.06)'; }}><Settings size={16} /></button>}
+          {showSettingsButton && <div ref={settingsRef} style={{ position: 'relative' }}>
+            <button type="button" onClick={() => setShowSettingsDropdown(p => !p)} title="Admin Settings" style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: showSettingsDropdown ? '#a78bfa' : '#64748b', backgroundColor: showSettingsDropdown ? 'rgba(139,92,246,0.1)' : 'transparent', border: showSettingsDropdown ? '1px solid rgba(139,92,246,0.3)' : '1px solid rgba(255,255,255,0.06)', borderRadius: 8, cursor: 'pointer', transition: 'all 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.1)'; e.currentTarget.style.color = '#a78bfa'; e.currentTarget.style.borderColor = 'rgba(139,92,246,0.3)'; }} onMouseLeave={e => { if (!showSettingsDropdown) { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.06)'; } }}><Settings size={16} /></button>
+            {showSettingsDropdown && <div style={{ position: 'absolute', right: 0, marginTop: 8, width: 240, backgroundColor: '#0d1424', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, boxShadow: '0 16px 32px rgba(0,0,0,0.4)', overflow: 'hidden', zIndex: 60 }}>
+              <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}><p style={{ margin: 0, fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Admin Settings</p></div>
+              <div style={{ padding: '4px 0' }}>
+                <button type="button" onClick={() => { setShowSettingsDropdown(false); setShowUsernameConfig(true); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', transition: 'background-color 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.06)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
+                  <div style={{ width: 30, height: 30, borderRadius: 8, background: 'linear-gradient(135deg, rgba(139,92,246,0.15), rgba(99,102,241,0.15))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><UserCog size={14} style={{ color: '#a78bfa' }} /></div>
+                  <div><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>Username Config</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>Manage username patterns</p></div>
+                </button>
+                <button type="button" onClick={() => { setShowSettingsDropdown(false); setShowPendingActivations(true); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', backgroundColor: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', transition: 'background-color 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(245,158,11,0.06)'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
+                  <div style={{ width: 30, height: 30, borderRadius: 8, background: 'linear-gradient(135deg, rgba(245,158,11,0.15), rgba(234,88,12,0.1))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Send size={14} style={{ color: '#fbbf24' }} /></div>
+                  <div><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>Pending Activations</p><p style={{ margin: '2px 0 0', fontSize: 10, color: '#475569' }}>Resend magic links</p></div>
+                </button>
+              </div>
+            </div>}
+          </div>}
 
           <div ref={notifRef} style={{ position: 'relative' }}>
             <button type="button" onClick={() => setNotifOpen(p => !p)} style={{ position: 'relative', width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', backgroundColor: 'transparent', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, cursor: 'pointer', transition: 'all 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#f1f5f9'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#64748b'; }}><Bell size={16} />{(totalBadgeCount > 0 || totalPendingTaskCount > 0) && <span style={{ position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: totalPendingTaskCount > 0 ? '#8b5cf6' : actionRequiredCount > 0 ? '#f59e0b' : '#dc2626', color: '#fff', fontSize: 9, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px', border: '2px solid #0a0f1a' }}>{Math.min(totalBadgeCount + totalPendingTaskCount, 99) || totalPendingTaskCount}</span>}</button>
@@ -262,7 +280,6 @@ export default function Header() {
                 {activeNotifTab === 'notifications' && <div style={{ maxHeight: 360, overflowY: 'auto' }}>{isLoadingNotifs ? <div style={{ padding: 28, textAlign: 'center', fontSize: 12, color: '#475569' }}>Loading...</div> : filteredNotifs.length > 0 ? filteredNotifs.map(renderNotif) : <div style={{ padding: 36, textAlign: 'center' }}><Bell size={28} style={{ color: '#1e293b', margin: '0 auto 10px', opacity: 0.4 }} /><p style={{ margin: 0, fontSize: 12, color: '#475569' }}>No notifications</p></div>}</div>}
 
                 {activeNotifTab === 'onboarding' && <div>
-                  {/* Sub-tabs for onboarding */}
                   <div style={{ display: 'flex', borderBottom: '1px solid rgba(255,255,255,0.04)', padding: '0 16px' }}>
                     <button onClick={() => setOnboardingSubTab('my-tasks')} style={{ padding: '8px 12px', fontSize: 10, fontWeight: 700, border: 'none', cursor: 'pointer', backgroundColor: 'transparent', color: onboardingSubTab === 'my-tasks' ? '#a78bfa' : '#475569', borderBottom: onboardingSubTab === 'my-tasks' ? '2px solid #8b5cf6' : '2px solid transparent', display: 'flex', alignItems: 'center', gap: 4 }}><Flag size={9} /> My Tasks {ownPendingTaskCount > 0 && <span style={{ fontSize: 9, fontWeight: 700, padding: '1px 5px', borderRadius: 8, backgroundColor: 'rgba(139,92,246,0.15)', color: '#a78bfa' }}>{ownPendingTaskCount}</span>}</button>
                     {isSuperAdmin && <button onClick={() => setOnboardingSubTab('it-tasks')} style={{ padding: '8px 12px', fontSize: 10, fontWeight: 700, border: 'none', cursor: 'pointer', backgroundColor: 'transparent', color: onboardingSubTab === 'it-tasks' ? '#60a5fa' : '#475569', borderBottom: onboardingSubTab === 'it-tasks' ? '2px solid #3b82f6' : '2px solid transparent', display: 'flex', alignItems: 'center', gap: 4 }}><Monitor size={9} /> IT Tasks {itPendingTaskCount > 0 && <span style={{ fontSize: 9, fontWeight: 700, padding: '1px 5px', borderRadius: 8, backgroundColor: 'rgba(59,130,246,0.15)', color: '#60a5fa' }}>{itPendingTaskCount}</span>}</button>}
@@ -302,6 +319,7 @@ export default function Header() {
       <OnboardingDetailModal open={onboardingDetailOpen} onboardingId={onboardingDetailId} onClose={() => { setOnboardingDetailOpen(false); setOnboardingDetailId(null); }} />
       <TaskStatusUpdateModal open={taskUpdateOpen} task={taskToUpdate} onClose={() => { setTaskUpdateOpen(false); setTaskToUpdate(null); }} onSuccess={handleTaskUpdateSuccess} />
       <UsernameConfigModal open={showUsernameConfig} onClose={() => setShowUsernameConfig(false)} />
+      <PendingActivationsModal open={showPendingActivations} onClose={() => setShowPendingActivations(false)} />
       {isLoadingReviewRequest && <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}><div style={{ backgroundColor: '#fff', borderRadius: 10, padding: '28px 40px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, boxShadow: '0 16px 32px rgba(0,0,0,0.2)' }}><div style={{ width: 32, height: 32, border: '2px solid #e2e8f0', borderTopColor: '#1d4ed8', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} /><p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: '#1f2937' }}>Loading...</p></div><style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style></div>}
     </>
   );

@@ -5,6 +5,7 @@ import {
   bulkUploadEmployees,
   validateBulkUpload,
   commitBulkUpload,
+  downloadBulkUploadTemplate,
 } from '@/services/employee.service';
 import {
   Upload,
@@ -17,6 +18,7 @@ import {
   Edit3,
   Save,
   RotateCcw,
+  Download,
 } from 'lucide-react';
 
 interface BulkUploadModalProps {
@@ -48,11 +50,11 @@ const COLUMNS: { key: string; label: string; width: number; required?: boolean }
   { key: 'emergency_contact_phone', label: 'Emergency Phone', width: 140 },
   { key: 'hire_date', label: 'Hire Date', width: 110, required: true },
   { key: 'probation_end_date', label: 'Probation End', width: 120 },
-  { key: 'organization_node_id', label: 'Org Node ID', width: 220, required: true },
-  { key: 'organization_role_type_id', label: 'Role Type ID', width: 220, required: true },
-  { key: 'current_position_id', label: 'Position ID', width: 220, required: true },
-  { key: 'supervisor_employee_id', label: 'Supervisor ID', width: 220 },
-  { key: 'employee_status_id', label: 'Status ID', width: 220 },
+  { key: 'organization_node', label: 'Organization Node', width: 220, required: true },
+  { key: 'organization_role_type', label: 'Role Type', width: 220, required: true },
+  { key: 'current_position', label: 'Position', width: 220, required: true },
+  { key: 'supervisor', label: 'Supervisor', width: 220 },
+  { key: 'employee_status', label: 'Employee Status', width: 220 },
   { key: 'manual_employee_code', label: 'Manual Code', width: 120 },
   { key: 'hire_type', label: 'Hire Type', width: 110 },
   { key: 'tin_number', label: 'TIN', width: 100 },
@@ -70,7 +72,6 @@ export default function BulkUploadModal({
   const [result, setResult] = useState<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Hooks must be called before any early return.
   const validRows = useMemo(() => rows.filter((r) => r.isValid), [rows]);
 
   if (!open) return null;
@@ -113,7 +114,6 @@ export default function BulkUploadModal({
         ...next[rowIndex],
         data: { ...next[rowIndex].data, [key]: value },
       };
-      // Clear server-side errors so user can re-validate
       next[rowIndex].errors = next[rowIndex].errors.filter(
         (e) => e.type === 'WARNING' || e.field === 'system',
       );
@@ -170,6 +170,34 @@ export default function BulkUploadModal({
   const renderUploadView = () => (
     <>
       <div
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          marginBottom: '16px',
+        }}
+      >
+        <button
+          onClick={downloadBulkUploadTemplate}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 12px',
+            borderRadius: '6px',
+            backgroundColor: '#f0f7ff',
+            color: '#2563eb',
+            fontSize: '12px',
+            fontWeight: 600,
+            border: '1px solid #bfdbfe',
+            cursor: 'pointer',
+          }}
+        >
+          <Download size={14} />
+          Download Template
+        </button>
+      </div>
+
+      <div
         onClick={() => fileInputRef.current?.click()}
         style={{
           border: '2px dashed #d1d5db',
@@ -208,10 +236,7 @@ export default function BulkUploadModal({
               justifyContent: 'center',
             }}
           >
-            <FileSpreadsheet
-              size={28}
-              color={file ? '#16a34a' : '#2563eb'}
-            />
+            <FileSpreadsheet size={28} color={file ? '#16a34a' : '#2563eb'} />
           </div>
           {file ? (
             <>
@@ -299,7 +324,7 @@ export default function BulkUploadModal({
           }}
         >
           <strong>Required:</strong> First Name, Last Name, Hire Date,
-          Organization Node ID, Role Type ID, Position ID
+          Organization Node, Role Type, Position
         </p>
         <p
           style={{
@@ -311,8 +336,19 @@ export default function BulkUploadModal({
         >
           <strong>Optional:</strong> Middle Name, Gender, Birth Date, Email,
           Phone, National ID, Address, Emergency Contact Name, Emergency
-          Contact Phone, Probation End Date, Supervisor ID, Manual Code, Hire
-          Type, TIN Number, Pension Number
+          Contact Phone, Probation End Date, Supervisor, Employee Status,
+          Manual Code, Hire Type, TIN Number, Pension Number
+        </p>
+        <p
+          style={{
+            margin: '8px 0 0 0',
+            fontSize: '11px',
+            color: '#b45309',
+            lineHeight: 1.6,
+          }}
+        >
+          Use the lookup sheets in the downloaded template to copy names/codes.
+          No UUIDs are required.
         </p>
       </div>
     </>
@@ -845,7 +881,7 @@ export default function BulkUploadModal({
           <h3
             style={{
               fontSize: '18px',
-              fontWeight: '800',
+              fontWeight: 800,
               color: '#0a0f1a',
               margin: 0,
               display: 'flex',
@@ -924,7 +960,7 @@ export default function BulkUploadModal({
                   backgroundColor: '#f8fafc',
                   color: '#64748b',
                   fontSize: '12px',
-                  fontWeight: '600',
+                  fontWeight: 600,
                   border: '1px solid #e2e8f0',
                   cursor: 'pointer',
                 }}
@@ -944,7 +980,7 @@ export default function BulkUploadModal({
                 backgroundColor: '#ffffff',
                 color: '#1e293b',
                 fontSize: '13px',
-                fontWeight: '700',
+                fontWeight: 700,
                 border: '1px solid #cbd5e1',
                 cursor: 'pointer',
               }}
@@ -962,7 +998,7 @@ export default function BulkUploadModal({
                   backgroundColor: !file ? '#94a3b8' : '#0a0f1a',
                   color: '#ffffff',
                   fontSize: '13px',
-                  fontWeight: '700',
+                  fontWeight: 700,
                   border: 'none',
                   cursor: !file ? 'not-allowed' : 'pointer',
                   display: 'flex',
@@ -986,7 +1022,7 @@ export default function BulkUploadModal({
                     validRows.length === 0 ? '#94a3b8' : '#16a34a',
                   color: '#ffffff',
                   fontSize: '13px',
-                  fontWeight: '700',
+                  fontWeight: 700,
                   border: 'none',
                   cursor:
                     validRows.length === 0 ? 'not-allowed' : 'pointer',

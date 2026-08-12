@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 
 import { PrismaModule } from '../prisma/prisma.module';
 
@@ -7,7 +7,7 @@ import { AuditController } from './audit.controller';
 import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [PrismaModule, AuthModule],
+  imports: [PrismaModule, forwardRef(() => AuthModule)],
   controllers: [AuditController],
   providers: [AuditService],
   exports: [AuditService],

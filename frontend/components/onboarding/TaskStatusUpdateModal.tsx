@@ -5,11 +5,11 @@ import {
   X, Loader2, Flag, Building2, User, Clock, Calendar, Shield, UserPlus,
   AlertCircle, CheckCircle2, Key, ToggleLeft, ToggleRight, Sparkles, Mail,
   AlertTriangle, Link2, Monitor, Lock, Unlock, Play, Square, ArrowRight,
-  CircleDot,
+  CircleDot, Send, RefreshCw,
 } from 'lucide-react';
 import {
   getTaskStatuses, updateTaskStatus, checkAdminTask, adminCompleteTask,
-  getAvailableRoles, getTaskEmployeeEmail,
+  getAvailableRoles, getTaskEmployeeEmail, resendActivationEmail,
 } from '@/services/onboarding.service';
 import ITTasksTab from './ITTasksTab';
 import ITTaskStatusUpdateModal from './ITTaskStatusUpdateModal';
@@ -51,6 +51,23 @@ interface EmployeeEmailInfo {
   emailCreatedByIT: boolean;
   itTaskCompleted: boolean;
   itTaskName?: string;
+}
+
+interface AdminCompleteResult {
+  success: boolean;
+  user: {
+    id: string;
+    username: string;
+    role: { id: string; name: string; code: string };
+    email: string;
+    accountStatus: string;
+  };
+  activation: {
+    emailSent: boolean;
+    message: string;
+    expiresAt?: string;
+  };
+  message: string;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -96,6 +113,13 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
   const [showITTaskModal, setShowITTaskModal] = useState(false);
   const [employeeEmailInfo, setEmployeeEmailInfo] = useState<EmployeeEmailInfo | null>(null);
 
+  // Account creation result state
+  const [accountCreated, setAccountCreated] = useState(false);
+  const [accountResult, setAccountResult] = useState<AdminCompleteResult | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState(false);
+  const [resendError, setResendError] = useState('');
+
   const currentTask = selectedITTask || task;
 
   // ── Status map from DB ──
@@ -139,6 +163,11 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
   const canEnableAdmin = canComplete && adminCheck?.userAccess?.hasAdminAccess && !adminCheck?.existingUser?.hasAccount;
   const emailIsReadOnly = employeeEmailInfo?.emailCreatedByIT && !!employeeEmailInfo?.email;
 
+  // Existing user helpers
+  const existingUser = adminCheck?.existingUser;
+  const existingUserIsInvited = existingUser?.hasAccount && existingUser?.accountStatus === 'INVITED';
+  const existingUserIsActive = existingUser?.hasAccount && existingUser?.accountStatus === 'ACTIVE';
+
   // ── Effects ──
   useEffect(() => { if (open && currentTask?.id) loadTaskData(); }, [open, currentTask?.id]);
   useEffect(() => { if (open && !task) setActiveTab('it-tasks'); else if (open && task) setActiveTab('status'); }, [open, task]);
@@ -159,6 +188,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
     setLoading(true); setCheckingAdmin(true); setAdminCheck(null); setAdminMode(false);
     setUsername(''); setEmail(''); setEmailError(''); setSelectedRoleId('');
     setUsernameError(''); setRoles([]); setSuggestions([]); setEmployeeEmailInfo(null);
+    setAccountCreated(false); setAccountResult(null); setResendSuccess(false); setResendError('');
 
     try { const d = await getTaskStatuses(); setStatuses(Array.isArray(d) ? d : []); }
     catch { setStatuses([]); } finally { setLoading(false); }
@@ -213,9 +243,39 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
     }
   };
 
-  const handleClose = () => { setSelectedITTask(null); setShowITTaskModal(false); setActiveTab('status'); onClose(); };
+  const handleClose = () => {
+    setSelectedITTask(null); setShowITTaskModal(false); setActiveTab('status');
+    setAccountCreated(false); setAccountResult(null);
+    onClose();
+  };
 
-  const handleSuccess = () => { setItTasksRefresh((p) => p + 1); setSelectedITTask(null); setShowITTaskModal(false); onSuccess(); };
+  const handleSuccess = () => {
+    setItTasksRefresh((p) => p + 1); setSelectedITTask(null); setShowITTaskModal(false);
+    onSuccess();
+  };
+
+  const handleResendEmail = async (userId: string) => {
+    if (!userId) return;
+    setResending(true); setResendError(''); setResendSuccess(false);
+    try {
+      const result = await resendActivationEmail(userId);
+      if (result.success) {
+        setResendSuccess(true);
+        if (accountResult) {
+          setAccountResult((prev) => prev ? {
+            ...prev,
+            activation: { ...prev.activation, emailSent: true, message: result.message, expiresAt: result.data?.expiresAt }
+          } : prev);
+        }
+      } else {
+        setResendError(result.message || 'Failed to resend');
+      }
+    } catch (e: any) {
+      setResendError(e?.response?.data?.message || 'Failed to resend activation email');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!currentTask?.id) return;
@@ -226,8 +286,20 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
       if (!emailIsReadOnly && email && !validateEmail(email)) return;
       if (!selectedRoleId) { alert('Please select a role'); return; }
       setSaving(true);
-      try { await adminCompleteTask(currentTask.id, { username, role_id: selectedRoleId, email: email.trim() || undefined, remarks: remarks || undefined }); handleSuccess(); }
-      catch (e: any) { alert(e?.response?.data?.message || 'Failed to create account'); } finally { setSaving(false); }
+      try {
+        const result = await adminCompleteTask(currentTask.id, {
+          username,
+          role_id: selectedRoleId,
+          email: email.trim() || undefined,
+          remarks: remarks || undefined
+        });
+        setAccountResult(result);
+        setAccountCreated(true);
+      } catch (e: any) {
+        alert(e?.response?.data?.message || 'Failed to create account');
+      } finally {
+        setSaving(false);
+      }
       return;
     }
 
@@ -254,6 +326,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
   const ownerNodeCode = (ownerNode?.code || '').toUpperCase();
   const isITTask = ownerNodeCode.startsWith('IT') || ownerNodeCode.includes('ICT');
   const fmtDate = (d: string | null) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+  const fmtDateTime = (d: string | null) => d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
   const isOverdue = currentTask?.due_date && new Date(currentTask.due_date) < new Date() && !['COMPLETED', 'SKIPPED'].includes(currentTask.status);
   const daysOverdue = currentTask?.due_date ? Math.max(0, Math.floor((Date.now() - new Date(currentTask.due_date).getTime()) / 86400000)) : 0;
   const selSD = getSD(selectedStatus);
@@ -280,6 +353,188 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
   const tabBtnStyle = (active: boolean): React.CSSProperties => ({ display: 'flex', alignItems: 'center', gap: '6px', padding: '12px 18px', fontSize: '13px', fontWeight: 700, borderTop: 'none', borderLeft: 'none', borderRight: 'none', borderBottom: active ? '2px solid #0a0f1a' : '2px solid transparent', color: active ? '#0a0f1a' : '#64748b', backgroundColor: 'transparent', cursor: 'pointer' });
   const metaStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#475569' };
 
+  // ═══════════════════════════════════════════════════════════════
+  // ACCOUNT CREATED SUCCESS VIEW
+  // ═══════════════════════════════════════════════════════════════
+  if (accountCreated && accountResult) {
+    const emailSent = accountResult.activation.emailSent;
+    const expiresAt = accountResult.activation.expiresAt;
+
+    return (
+      <div style={overlayStyle}>
+        <div style={{ ...modalStyle, width: '520px' }}>
+          {/* Header */}
+          <div style={headerStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#d1fae5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <CheckCircle2 size={22} style={{ color: '#059669' }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0a0f1a', margin: 0 }}>Account Created</h3>
+                <p style={{ fontSize: '13px', color: '#64748b', margin: 0 }}>User account has been set up successfully</p>
+              </div>
+            </div>
+            <button onClick={() => { handleSuccess(); }} style={closeBtnStyle}><X size={18} style={{ color: '#64748b' }} /></button>
+          </div>
+
+          {/* Body */}
+          <div style={bodyStyle}>
+            {/* User Details Card */}
+            <div style={{ padding: '20px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '16px', paddingBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: '#ede9fe', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <UserPlus size={24} style={{ color: '#7c3aed' }} />
+                </div>
+                <div>
+                  <p style={{ fontSize: '16px', fontWeight: 700, color: '#0a0f1a', margin: 0 }}>{emp?.full_name || 'Employee'}</p>
+                  <p style={{ fontSize: '13px', color: '#64748b', margin: '2px 0 0' }}>{emp?.employee_code}</p>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <p style={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' }}>Username</p>
+                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#0a0f1a', margin: 0, fontFamily: 'monospace', backgroundColor: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>{accountResult.user.username}</p>
+                </div>
+                <div>
+                  <p style={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' }}>Role</p>
+                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#0a0f1a', margin: 0, backgroundColor: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>{accountResult.user.role.name}</p>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <p style={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 4px' }}>Email</p>
+                  <p style={{ fontSize: '14px', fontWeight: 600, color: '#0a0f1a', margin: 0, backgroundColor: '#ffffff', padding: '8px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Mail size={14} style={{ color: '#64748b' }} />
+                    {accountResult.user.email}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Activation Email Status */}
+            {emailSent || resendSuccess ? (
+              <div style={{ padding: '16px 20px', backgroundColor: '#d1fae5', borderRadius: '12px', border: '1px solid #6ee7b7', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: '#a7f3d0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <Send size={18} style={{ color: '#059669' }} />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <p style={{ fontSize: '14px', fontWeight: 700, color: '#047857', margin: '0 0 4px' }}>Activation Email Sent</p>
+                    <p style={{ fontSize: '12px', color: '#059669', margin: 0, lineHeight: 1.5 }}>
+                      A magic link has been sent to <strong>{accountResult.user.email}</strong>. The user can click the link to set their password and activate their account.
+                    </p>
+                    {expiresAt && (
+                      <p style={{ fontSize: '11px', color: '#047857', margin: '8px 0 0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <Clock size={12} />
+                        Expires: {fmtDateTime(expiresAt)}
+                      </p>
+                    )}
+                    {resendSuccess && (
+                      <p style={{ fontSize: '11px', fontWeight: 600, color: '#047857', margin: '8px 0 0', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <CheckCircle2 size={11} /> New activation email sent successfully
+                      </p>
+                    )}
+                    {/* Resend even on success - in case user needs another */}
+                    <button
+                      onClick={() => handleResendEmail(accountResult.user.id)}
+                      disabled={resending}
+                      style={{
+                        marginTop: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '7px 12px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        border: '1px solid #6ee7b7',
+                        backgroundColor: resending ? '#d1fae5' : '#ffffff',
+                        color: resending ? '#94a3b8' : '#047857',
+                        cursor: resending ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      {resending ? <Loader2 size={12} style={{ animation: 'spin 1s linear infinite' }} /> : <RefreshCw size={12} />}
+                      {resending ? 'Sending...' : 'Resend Activation Email'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div style={{ padding: '16px 20px', backgroundColor: '#fef3c7', borderRadius: '12px', border: '1px solid #fbbf24', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: '8px', backgroundColor: '#fde68a', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <AlertTriangle size={18} style={{ color: '#d97706' }} />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <p style={{ fontSize: '14px', fontWeight: 700, color: '#92400e', margin: '0 0 4px' }}>Email Delivery Failed</p>
+                    <p style={{ fontSize: '12px', color: '#a16207', margin: 0, lineHeight: 1.5 }}>
+                      {accountResult.activation.message || 'The activation email could not be sent. Please try resending.'}
+                    </p>
+                    {resendError && (
+                      <p style={{ fontSize: '11px', color: '#dc2626', margin: '8px 0 0', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <AlertCircle size={11} /> {resendError}
+                      </p>
+                    )}
+                    <button
+                      onClick={() => handleResendEmail(accountResult.user.id)}
+                      disabled={resending}
+                      style={{
+                        marginTop: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '8px 14px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        border: 'none',
+                        backgroundColor: resending ? '#e5e7eb' : '#d97706',
+                        color: resending ? '#9ca3af' : '#ffffff',
+                        cursor: resending ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      {resending ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <RefreshCw size={14} />}
+                      {resending ? 'Sending...' : 'Resend Activation Email'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Account Status */}
+            <div style={{ padding: '12px 16px', backgroundColor: '#f1f5f9', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '12px', color: '#64748b' }}>Account Status</span>
+                <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '6px', backgroundColor: '#fef3c7', color: '#92400e' }}>
+                  INVITED
+                </span>
+              </div>
+              <p style={{ fontSize: '11px', color: '#94a3b8', margin: '6px 0 0' }}>
+                Account will be activated when the user sets their password via the magic link.
+              </p>
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div style={footerStyle}>
+            <button onClick={() => { handleSuccess(); }} style={{ ...actionBtnStyle(false, '#059669') }}>
+              <CheckCircle2 size={16} />
+              Done
+            </button>
+          </div>
+        </div>
+
+        <style>{`
+          @keyframes spin {
+            to { transform: rotate(360deg); }
+          }
+        `}</style>
+      </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // MAIN MODAL VIEW
+  // ═══════════════════════════════════════════════════════════════
   return (
     <div style={overlayStyle}>
       <div style={modalStyle}>
@@ -296,7 +551,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
               {isITTask && !adminMode && activeTab === 'status' && <span style={tagStyle('#dbeafe', '#2563eb')}><Monitor size={10} /> IT</span>}
             </div>
             <p style={{ fontSize: '14px', color: '#64748b', margin: '4px 0 0' }}>
-              {activeTab === 'it-tasks' ? 'Manage IT department onboarding tasks' : taskIsLocked ? 'This task is locked due to unmet dependencies' : adminMode ? 'Create system account and complete this task' : 'Change progress and status for this task'}
+              {activeTab === 'it-tasks' ? 'Manage IT department onboarding tasks' : taskIsLocked ? 'This task is locked due to unmet dependencies' : adminMode ? 'Create system account and send activation email' : 'Change progress and status for this task'}
             </p>
           </div>
           <button onClick={handleClose} style={closeBtnStyle}><X size={18} style={{ color: '#64748b' }} /></button>
@@ -358,7 +613,6 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                     </div>
                   </div>
 
-                  {/* Dependency cards */}
                   {incompleteDeps.map((dep, i) => {
                     const cfg = getDepCfg(dep.dependencyType);
                     const ds = getSD(dep.status);
@@ -399,7 +653,6 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                     );
                   })}
 
-                  {/* Summary */}
                   <div style={{ marginTop: '12px', padding: '12px 16px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #fde68a' }}>
                     {!canStart && !canComplete
                       ? <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 700, color: '#dc2626' }}><Lock size={14} /> Cannot START or COMPLETE until dependencies are met</div>
@@ -423,7 +676,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
               {/* Loading deps */}
               {checkingAdmin && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '20px', color: '#64748b', fontSize: '14px' }}>
-                  <Loader2 size={18} className="animate-spin" /> Checking dependencies and permissions...
+                  <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Checking dependencies and permissions...
                 </div>
               )}
 
@@ -458,11 +711,86 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                 </div>
               )}
 
-              {/* Account exists */}
-              {!checkingAdmin && adminCheck?.existingUser?.hasAccount && (
-                <div style={{ padding: '16px 20px', backgroundColor: '#d1fae5', borderRadius: '12px', border: '1px solid #6ee7b7', marginBottom: '20px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><CheckCircle2 size={16} style={{ color: '#059669' }} /><p style={{ fontSize: '14px', fontWeight: 700, color: '#047857', margin: 0 }}>Account Already Exists</p></div>
-                  <p style={{ fontSize: '13px', color: '#059669', margin: '6px 0 0' }}>Username: <strong>{adminCheck.existingUser.username}</strong></p>
+              {/* ── Account Already Exists ── */}
+              {!checkingAdmin && existingUser?.hasAccount && (
+                <div style={{ padding: '16px 20px', borderRadius: '12px', marginBottom: '20px', backgroundColor: existingUserIsActive ? '#d1fae5' : '#f0f7ff', border: existingUserIsActive ? '1px solid #6ee7b7' : '1px solid #bae6fd' }}>
+                  {/* Header row */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: existingUserIsInvited ? '12px' : '0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <CheckCircle2 size={16} style={{ color: existingUserIsActive ? '#059669' : '#2563eb' }} />
+                      <p style={{ fontSize: '14px', fontWeight: 700, color: existingUserIsActive ? '#047857' : '#1e40af', margin: 0 }}>Account Already Exists</p>
+                    </div>
+                    <span style={{
+                      fontSize: '10px', fontWeight: 700, padding: '3px 8px', borderRadius: '6px',
+                      backgroundColor: existingUserIsActive ? '#d1fae5' : '#fef3c7',
+                      color: existingUserIsActive ? '#059669' : '#92400e',
+                      border: `1px solid ${existingUserIsActive ? '#6ee7b7' : '#fbbf24'}`,
+                    }}>
+                      {existingUser.accountStatus}
+                    </span>
+                  </div>
+
+                  {/* Username */}
+                  <p style={{ fontSize: '13px', color: existingUserIsActive ? '#059669' : '#1e40af', margin: existingUserIsInvited ? '0 0 12px' : '6px 0 0' }}>
+                    Username: <strong style={{ fontFamily: 'monospace' }}>{existingUser.username}</strong>
+                  </p>
+
+                  {/* Resend section - only for INVITED status */}
+                  {existingUserIsInvited && (
+                    <div style={{ paddingTop: '12px', borderTop: `1px solid ${existingUserIsActive ? '#6ee7b7' : '#bae6fd'}` }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div>
+                          <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 2px' }}>
+                            User has not yet activated their account.
+                          </p>
+                          <p style={{ fontSize: '11px', color: '#94a3b8', margin: 0 }}>
+                            You can resend the activation email if needed.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => handleResendEmail(existingUser.id)}
+                          disabled={resending}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            border: 'none',
+                            backgroundColor: resending ? '#e2e8f0' : '#7c3aed',
+                            color: resending ? '#94a3b8' : '#ffffff',
+                            cursor: resending ? 'not-allowed' : 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {resending ? <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Send size={14} />}
+                          {resending ? 'Sending...' : 'Resend Activation'}
+                        </button>
+                      </div>
+
+                      {/* Resend success message */}
+                      {resendSuccess && (
+                        <div style={{ marginTop: '10px', padding: '8px 12px', backgroundColor: '#d1fae5', borderRadius: '6px', border: '1px solid #6ee7b7', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <CheckCircle2 size={12} style={{ color: '#059669' }} />
+                          <p style={{ fontSize: '11px', fontWeight: 600, color: '#047857', margin: 0 }}>
+                            Activation email resent successfully
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Resend error message */}
+                      {resendError && (
+                        <div style={{ marginTop: '10px', padding: '8px 12px', backgroundColor: '#fee2e2', borderRadius: '6px', border: '1px solid #fecaca', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <AlertCircle size={12} style={{ color: '#dc2626' }} />
+                          <p style={{ fontSize: '11px', fontWeight: 600, color: '#dc2626', margin: 0 }}>
+                            {resendError}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -502,7 +830,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                       Employee Email{' '}
                       {emailIsReadOnly
                         ? <span style={{ fontSize: '11px', fontWeight: 400, color: '#059669', textTransform: 'none', letterSpacing: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}><CheckCircle2 size={11} /> Created by IT{employeeEmailInfo?.itTaskName ? ` (${employeeEmailInfo.itTaskName})` : ''}</span>
-                        : <span style={{ fontSize: '11px', fontWeight: 400, color: '#64748b', textTransform: 'none', letterSpacing: 0 }}>(optional)</span>}
+                        : <span style={{ fontSize: '11px', fontWeight: 400, color: '#dc2626', textTransform: 'none', letterSpacing: 0 }}>* Required for activation email</span>}
                     </label>
                     {emailIsReadOnly ? (
                       <div style={{ padding: '12px 16px', backgroundColor: '#d1fae5', borderRadius: '8px', border: '2px solid #6ee7b7' }}>
@@ -528,7 +856,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                   <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
                     <label style={labelStyle}>Assign Role <span style={{ color: '#dc2626' }}>*</span></label>
                     {loadingRoles ? (
-                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '2px dashed #e2e8f0' }}><Loader2 size={16} className="animate-spin" style={{ margin: '0 auto 8px', display: 'block' }} /> Loading roles...</div>
+                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '2px dashed #e2e8f0' }}><Loader2 size={16} style={{ margin: '0 auto 8px', display: 'block', animation: 'spin 1s linear infinite' }} /> Loading roles...</div>
                     ) : roles.length === 0 ? (
                       <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '2px dashed #e2e8f0' }}>No roles available</div>
                     ) : (
@@ -567,7 +895,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                   <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px', marginBottom: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
                     <label style={labelStyle}>Select New Status</label>
                     {loading ? (
-                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '14px' }}><Loader2 size={18} className="animate-spin" style={{ margin: '0 auto 8px', display: 'block' }} /> Loading statuses...</div>
+                      <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '14px' }}><Loader2 size={18} style={{ margin: '0 auto 8px', display: 'block', animation: 'spin 1s linear infinite' }} /> Loading statuses...</div>
                     ) : statuses.length === 0 ? (
                       <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '13px', backgroundColor: '#f8fafc', borderRadius: '12px', border: '2px dashed #e2e8f0' }}>No statuses configured</div>
                     ) : (
@@ -632,6 +960,7 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}><UserPlus size={14} /> Create account: <strong style={{ fontFamily: 'monospace' }}>{username}</strong></div>
                     {email && <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}><Mail size={14} /> Email: <strong>{email}</strong>{emailIsReadOnly && <span style={{ color: '#059669', fontSize: '11px' }}>(by IT)</span>}</div>}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}><Key size={14} /> Role: <strong>{selRole?.name}</strong></div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}><Send size={14} /> Send activation email to set password</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><CheckCircle2 size={14} /> Complete task: <strong>{tt?.name}</strong></div>
                   </div>
                 </div>
@@ -659,17 +988,23 @@ export default function TaskStatusUpdateModal({ open, task, onClose, onSuccess }
           {activeTab === 'status' && currentTask && (
             adminMode ? (
               <button onClick={handleSave} disabled={adminSaveDisabled} style={actionBtnStyle(adminSaveDisabled, '#7c3aed')}>
-                {saving && <Loader2 size={14} className="animate-spin" />}
-                {!canComplete ? <><Lock size={14} /> Blocked by Dependencies</> : <><UserPlus size={14} /> Create Account & Complete</>}
+                {saving && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
+                {!canComplete ? <><Lock size={14} /> Blocked by Dependencies</> : <><Send size={14} /> Create Account & Send Activation</>}
               </button>
             ) : (
               <button onClick={handleSave} disabled={normalSaveDisabled} style={actionBtnStyle(normalSaveDisabled, selSD.color || '#0a0f1a')}>
-                {saving && <Loader2 size={14} className="animate-spin" />}
+                {saving && <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />}
                 {taskIsLocked ? <><Lock size={14} /> Task Locked</> : 'Update Status'}
               </button>
             )
           )}
         </div>
+
+        <style>{`
+          @keyframes spin {
+            to { transform: rotate(360deg); }
+          }
+        `}</style>
       </div>
     </div>
   );

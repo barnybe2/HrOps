@@ -144,61 +144,64 @@ export default function UsernameConfigModal({ open, onClose }: Props) {
   const defaultPattern = patterns.find(p => p.is_default);
 
   return (
-    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, backdropFilter: 'blur(4px)' }}>
-      <div style={{ width: 720, maxWidth: '95%', maxHeight: '92vh', background: 'linear-gradient(180deg, #0d1424 0%, #0a0f1a 100%)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 16, boxShadow: '0 24px 48px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="fixed inset-0 bg-black/45 flex justify-center items-center z-[1000]">
+      <div className="bg-white rounded-2xl w-[720px] max-w-[94%] max-h-[94vh] overflow-hidden shadow-2xl flex flex-col">
 
         {/* Header */}
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 42, height: 42, borderRadius: 12, background: 'linear-gradient(135deg, rgba(139,92,246,0.2), rgba(59,130,246,0.2))', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <UserCog size={20} style={{ color: '#a78bfa' }} />
+        <div className="flex justify-between items-center px-7 py-5 border-b border-slate-200 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-[10px] bg-violet-100 flex items-center justify-center">
+              <UserCog size={18} className="text-violet-600" />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.01em' }}>Username Configuration</h3>
-              <p style={{ margin: '2px 0 0', fontSize: 11, color: '#475569' }}>
+              <div className="flex items-center gap-2">
+                <h3 className="text-lg font-extrabold text-slate-900 m-0">Username Configuration</h3>
+                {hasChanges && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700">
+                    UNSAVED
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 m-0 mt-0.5">
                 Define how usernames are generated for new accounts
               </p>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {hasChanges && (
-              <span style={{ fontSize: 9, fontWeight: 700, padding: '3px 8px', borderRadius: 4, backgroundColor: 'rgba(245,158,11,0.12)', color: '#fbbf24' }}>
-                UNSAVED
-              </span>
-            )}
-            <button onClick={onClose} style={{ width: 32, height: 32, borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', backgroundColor: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#475569', transition: 'all 0.15s' }} onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = '#94a3b8'; }} onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#475569'; }}>
-              <X size={14} />
-            </button>
-          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 rounded-[10px] border border-slate-200 bg-white flex items-center justify-center cursor-pointer hover:bg-slate-50 transition-colors"
+          >
+            <X size={18} className="text-slate-400" />
+          </button>
         </div>
 
         {/* Body */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px' }}>
+        <div className="flex-1 overflow-auto px-7 py-7">
           {loading ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '60px 0', color: '#475569', gap: 8, fontSize: 13 }}>
-              <Loader2 size={16} className="animate-spin" /> Loading configuration...
+            <div className="flex items-center justify-center gap-2.5 py-16 text-slate-400">
+              <Loader2 size={18} className="animate-spin text-blue-500" /> Loading configuration...
             </div>
           ) : (
             <>
               {/* Current default preview */}
               {defaultPattern && (
-                <div style={{ marginBottom: 20, padding: 16, borderRadius: 12, background: 'linear-gradient(135deg, rgba(139,92,246,0.08), rgba(59,130,246,0.06))', border: '1px solid rgba(139,92,246,0.15)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Sparkles size={12} style={{ color: '#a78bfa' }} />
-                      <span style={{ fontSize: 10, fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Default Pattern</span>
+                <div className="mb-5 p-5 rounded-xl bg-violet-50 border border-violet-200">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Sparkles size={13} className="text-violet-600" />
+                      <span className="text-[10px] font-bold text-violet-700 uppercase tracking-wide">Default Pattern</span>
                     </div>
-                    <span style={{ fontSize: 10, color: '#475569' }}>{defaultPattern.label}</span>
+                    <span className="text-xs text-slate-500">{defaultPattern.label}</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div style={{ flex: 1 }}>
-                      <code style={{ fontSize: 12, color: '#94a3b8', fontFamily: 'monospace', display: 'block', padding: '8px 12px', backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 6, border: '1px solid rgba(255,255,255,0.04)' }}>
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1">
+                      <code className="text-xs text-slate-600 font-mono block px-3 py-2.5 bg-white rounded-lg border border-slate-200">
                         {defaultPattern.pattern}
                       </code>
                     </div>
-                    <div style={{ color: '#334155', fontSize: 14 }}>→</div>
-                    <div style={{ minWidth: 120 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#a78bfa', fontFamily: 'monospace', padding: '8px 12px', backgroundColor: 'rgba(139,92,246,0.1)', borderRadius: 6, border: '1px solid rgba(139,92,246,0.15)', textAlign: 'center' }}>
+                    <span className="text-slate-300 text-lg">→</span>
+                    <div className="min-w-[130px]">
+                      <div className="text-sm font-bold text-violet-700 font-mono px-3 py-2.5 bg-violet-100 rounded-lg border border-violet-300 text-center">
                         {generatePreview(defaultPattern.pattern)}
                       </div>
                     </div>
@@ -210,26 +213,28 @@ export default function UsernameConfigModal({ open, onClose }: Props) {
               <button
                 type="button"
                 onClick={() => setShowPlaceholders(!showPlaceholders)}
-                style={{ width: '100%', marginBottom: 16, padding: '10px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)', backgroundColor: showPlaceholders ? 'rgba(59,130,246,0.06)' : 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'all 0.15s' }}
-                onMouseEnter={e => { if (!showPlaceholders) e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.02)'; }}
-                onMouseLeave={e => { if (!showPlaceholders) e.currentTarget.style.backgroundColor = 'transparent'; }}
+                className={`w-full mb-4 px-4 py-3 rounded-xl border cursor-pointer flex items-center justify-between transition-colors ${
+                  showPlaceholders
+                    ? 'border-blue-300 bg-blue-50'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Code2 size={13} style={{ color: '#60a5fa' }} />
-                  <span style={{ fontSize: 11, fontWeight: 600, color: '#94a3b8' }}>Available Placeholders</span>
+                <div className="flex items-center gap-2">
+                  <Code2 size={14} className="text-blue-600" />
+                  <span className="text-xs font-semibold text-slate-600">Available Placeholders</span>
                 </div>
-                <span style={{ fontSize: 10, color: '#475569' }}>{showPlaceholders ? 'Hide' : 'Show'}</span>
+                <span className="text-[11px] text-slate-400">{showPlaceholders ? 'Hide' : 'Show'}</span>
               </button>
 
               {showPlaceholders && (
-                <div style={{ marginBottom: 20, padding: 14, borderRadius: 10, backgroundColor: 'rgba(59,130,246,0.04)', border: '1px solid rgba(59,130,246,0.1)' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                <div className="mb-5 p-4 rounded-xl bg-blue-50 border border-blue-200">
+                  <div className="grid grid-cols-2 gap-2">
                     {PLACEHOLDERS.map(ph => (
-                      <div key={ph.tag} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.15)', border: '1px solid rgba(255,255,255,0.04)' }}>
-                        <code style={{ fontSize: 10, fontWeight: 700, color: '#60a5fa', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{ph.tag}</code>
-                        <span style={{ fontSize: 9, color: '#475569' }}>→</span>
-                        <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>{ph.example}</span>
-                        <span style={{ fontSize: 9, color: '#334155', marginLeft: 'auto' }}>{ph.desc}</span>
+                      <div key={ph.tag} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200">
+                        <code className="text-[10px] font-bold text-blue-600 font-mono whitespace-nowrap">{ph.tag}</code>
+                        <span className="text-slate-300 text-[10px]">→</span>
+                        <span className="text-[10px] text-slate-600 font-mono">{ph.example}</span>
+                        <span className="text-[10px] text-slate-400 ml-auto">{ph.desc}</span>
                       </div>
                     ))}
                   </div>
@@ -237,222 +242,198 @@ export default function UsernameConfigModal({ open, onClose }: Props) {
               )}
 
               {/* Patterns list */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Patterns ({patterns.length})
-                  </span>
-                </div>
+              <p className="text-sm font-bold text-slate-900 mb-4 pb-2.5 border-b border-slate-200">
+                Patterns ({patterns.length})
+              </p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {patterns.map((pattern, index) => {
-                    const isEditing = editingIndex === index;
-                    const preview = generatePreview(pattern.pattern);
+              <div className="flex flex-col gap-3 mb-5">
+                {patterns.map((pattern, index) => {
+                  const isEditing = editingIndex === index;
+                  const preview = generatePreview(pattern.pattern);
 
-                    return (
-                      <div
-                        key={pattern.code}
-                        style={{
-                          borderRadius: 12,
-                          border: pattern.is_default ? '1px solid rgba(139,92,246,0.25)' : isEditing ? '1px solid rgba(59,130,246,0.25)' : '1px solid rgba(255,255,255,0.06)',
-                          backgroundColor: pattern.is_default ? 'rgba(139,92,246,0.04)' : isEditing ? 'rgba(59,130,246,0.03)' : 'rgba(255,255,255,0.01)',
-                          overflow: 'hidden',
-                          transition: 'all 0.2s',
-                        }}
-                      >
-                        {/* Pattern row */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px' }}>
-                          {/* Default star */}
-                          <button
-                            type="button"
-                            onClick={() => handleSetDefault(pattern.code)}
-                            title={pattern.is_default ? 'Default pattern' : 'Set as default'}
-                            style={{
-                              width: 30, height: 30, borderRadius: 8, border: 'none',
-                              backgroundColor: pattern.is_default ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.04)',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              cursor: 'pointer', flexShrink: 0, transition: 'all 0.15s',
-                            }}
-                            onMouseEnter={e => { if (!pattern.is_default) e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.12)'; }}
-                            onMouseLeave={e => { if (!pattern.is_default) e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; }}
-                          >
-                            {pattern.is_default
-                              ? <CheckCircle2 size={14} style={{ color: '#a78bfa' }} />
-                              : <Star size={13} style={{ color: '#334155' }} />
-                            }
-                          </button>
+                  return (
+                    <div
+                      key={pattern.code}
+                      className={`rounded-xl overflow-hidden transition-all ${
+                        pattern.is_default
+                          ? 'border-2 border-violet-300 bg-violet-50/50'
+                          : isEditing
+                          ? 'border border-blue-300 bg-blue-50/30'
+                          : 'border border-slate-200 bg-white'
+                      }`}
+                    >
+                      {/* Pattern row */}
+                      <div className="flex items-center gap-3 p-4">
+                        {/* Default star */}
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefault(pattern.code)}
+                          title={pattern.is_default ? 'Default pattern' : 'Set as default'}
+                          className={`w-8 h-8 rounded-lg border-none flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                            pattern.is_default
+                              ? 'bg-violet-100'
+                              : 'bg-slate-100 hover:bg-violet-100'
+                          }`}
+                        >
+                          {pattern.is_default ? (
+                            <CheckCircle2 size={15} className="text-violet-600" />
+                          ) : (
+                            <Star size={14} className="text-slate-300" />
+                          )}
+                        </button>
 
-                          {/* Label + pattern info */}
-                          <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setEditingIndex(isEditing ? null : index)}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>
-                                {pattern.label || 'Untitled pattern'}
+                        {/* Label + pattern info */}
+                        <div
+                          className="flex-1 min-w-0 cursor-pointer"
+                          onClick={() => setEditingIndex(isEditing ? null : index)}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {pattern.label || 'Untitled pattern'}
+                            </span>
+                            {pattern.is_default && (
+                              <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-violet-200 text-violet-700 uppercase">
+                                Default
                               </span>
-                              {pattern.is_default && (
-                                <span style={{ fontSize: 8, fontWeight: 700, padding: '2px 6px', borderRadius: 3, backgroundColor: 'rgba(139,92,246,0.15)', color: '#a78bfa', textTransform: 'uppercase' }}>Default</span>
-                              )}
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                              <code style={{ fontSize: 10, color: '#475569', fontFamily: 'monospace' }}>{pattern.pattern}</code>
-                              <span style={{ fontSize: 9, color: '#1e293b' }}>→</span>
-                              <span style={{ fontSize: 10, fontWeight: 600, color: '#60a5fa', fontFamily: 'monospace' }}>{preview}</span>
-                            </div>
+                            )}
                           </div>
-
-                          {/* Actions */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                            <button
-                              type="button"
-                              onClick={() => setEditingIndex(isEditing ? null : index)}
-                              style={{
-                                width: 28, height: 28, borderRadius: 6, border: 'none',
-                                backgroundColor: isEditing ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                cursor: 'pointer', transition: 'all 0.15s',
-                              }}
-                              onMouseEnter={e => { e.currentTarget.style.backgroundColor = isEditing ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.06)'; }}
-                              onMouseLeave={e => { e.currentTarget.style.backgroundColor = isEditing ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)'; }}
-                              title="Edit"
-                            >
-                              <Tag size={12} style={{ color: isEditing ? '#60a5fa' : '#475569' }} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePattern(index)}
-                              disabled={patterns.length <= 1}
-                              style={{
-                                width: 28, height: 28, borderRadius: 6, border: 'none',
-                                backgroundColor: 'rgba(255,255,255,0.04)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                cursor: patterns.length <= 1 ? 'not-allowed' : 'pointer',
-                                opacity: patterns.length <= 1 ? 0.3 : 1,
-                                transition: 'all 0.15s',
-                              }}
-                              onMouseEnter={e => { if (patterns.length > 1) e.currentTarget.style.backgroundColor = 'rgba(239,68,68,0.12)'; }}
-                              onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; }}
-                              title="Remove"
-                            >
-                              <Trash2 size={12} style={{ color: patterns.length <= 1 ? '#1e293b' : '#475569' }} />
-                            </button>
+                          <div className="flex items-center gap-2 mt-1">
+                            <code className="text-[11px] text-slate-400 font-mono">{pattern.pattern}</code>
+                            <span className="text-slate-300 text-[10px]">→</span>
+                            <span className="text-[11px] font-semibold text-blue-600 font-mono">{preview}</span>
                           </div>
                         </div>
 
-                        {/* Expanded edit area */}
-                        {isEditing && (
-                          <div style={{ padding: '0 14px 14px', borderTop: '1px solid rgba(255,255,255,0.04)', paddingTop: 14, marginTop: 0 }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                              <div>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
-                                  <Tag size={9} /> Display Label
-                                </label>
-                                <input
-                                  type="text"
-                                  value={pattern.label}
-                                  onChange={e => handleUpdatePattern(index, 'label', e.target.value)}
-                                  placeholder="e.g., firstname.lastname"
-                                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.08)', backgroundColor: 'rgba(0,0,0,0.2)', fontSize: 12, fontWeight: 500, color: '#e2e8f0', outline: 'none', transition: 'border-color 0.15s' }}
-                                  onFocus={e => { e.currentTarget.style.borderColor = 'rgba(59,130,246,0.3)'; }}
-                                  onBlur={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; }}
-                                />
-                              </div>
-                              <div>
-                                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 9, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
-                                  <Code2 size={9} /> Pattern Template
-                                </label>
-                                <input
-                                  type="text"
-                                  value={pattern.pattern}
-                                  onChange={e => handleUpdatePattern(index, 'pattern', e.target.value)}
-                                  placeholder="e.g., {firstName}.{lastName}"
-                                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.08)', backgroundColor: 'rgba(0,0,0,0.2)', fontSize: 12, fontWeight: 500, color: '#a78bfa', fontFamily: 'monospace', outline: 'none', transition: 'border-color 0.15s' }}
-                                  onFocus={e => { e.currentTarget.style.borderColor = 'rgba(139,92,246,0.3)'; }}
-                                  onBlur={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; }}
-                                />
-                              </div>
-                            </div>
+                        {/* Actions */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingIndex(isEditing ? null : index)}
+                            className={`w-8 h-8 rounded-lg border-none flex items-center justify-center cursor-pointer transition-colors ${
+                              isEditing
+                                ? 'bg-blue-100 text-blue-600'
+                                : 'bg-slate-100 text-slate-400 hover:bg-blue-100 hover:text-blue-600'
+                            }`}
+                            title="Edit"
+                          >
+                            <Tag size={13} />
+                          </button>
 
-                            {/* Live preview */}
-                            <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.15)', border: '1px solid rgba(255,255,255,0.03)' }}>
-                              <Eye size={11} style={{ color: '#334155', flexShrink: 0 }} />
-                              <span style={{ fontSize: 10, color: '#475569' }}>Preview:</span>
-                              <span style={{ fontSize: 12, fontWeight: 700, color: '#60a5fa', fontFamily: 'monospace' }}>{preview}</span>
-                              <span style={{ fontSize: 9, color: '#1e293b', marginLeft: 'auto' }}>
-                                (John Michael Doe)
-                              </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePattern(index)}
+                            disabled={patterns.length <= 1}
+                            className={`w-8 h-8 rounded-lg border-none flex items-center justify-center transition-colors ${
+                              patterns.length <= 1
+                                ? 'bg-slate-50 text-slate-200 cursor-not-allowed'
+                                : 'bg-slate-100 text-slate-400 cursor-pointer hover:bg-red-100 hover:text-red-500'
+                            }`}
+                            title="Remove"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Expanded edit area */}
+                      {isEditing && (
+                        <div className="px-4 pb-4 pt-4 border-t border-slate-200">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wide mb-2 flex items-center gap-1">
+                                <Tag size={10} /> Display Label
+                              </label>
+                              <input
+                                type="text"
+                                value={pattern.label}
+                                onChange={e => handleUpdatePattern(index, 'label', e.target.value)}
+                                placeholder="e.g., firstname.lastname"
+                                className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm font-medium text-black outline-none focus:border-blue-400"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wide mb-2 flex items-center gap-1">
+                                <Code2 size={10} /> Pattern Template
+                              </label>
+                              <input
+                                type="text"
+                                value={pattern.pattern}
+                                onChange={e => handleUpdatePattern(index, 'pattern', e.target.value)}
+                                placeholder="e.g., {firstName}.{lastName}"
+                                className="w-full border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm font-medium text-violet-700 font-mono outline-none focus:border-violet-400"
+                              />
                             </div>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+
+                          {/* Live preview */}
+                          <div className="mt-3 flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                            <Eye size={12} className="text-slate-400 shrink-0" />
+                            <span className="text-xs text-slate-500">Preview:</span>
+                            <span className="text-sm font-bold text-blue-600 font-mono">{preview}</span>
+                            <span className="text-[10px] text-slate-400 ml-auto">(John Michael Doe)</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Add button */}
               <button
                 type="button"
                 onClick={handleAddPattern}
-                style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1px dashed rgba(255,255,255,0.1)', backgroundColor: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, transition: 'all 0.15s' }}
-                onMouseEnter={e => { e.currentTarget.style.borderColor = 'rgba(139,92,246,0.3)'; e.currentTarget.style.backgroundColor = 'rgba(139,92,246,0.04)'; }}
-                onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                className="w-full px-4 py-3.5 rounded-xl border border-dashed border-slate-300 bg-white cursor-pointer flex items-center justify-center gap-2 transition-colors hover:border-violet-400 hover:bg-violet-50"
               >
-                <Plus size={14} style={{ color: '#64748b' }} />
-                <span style={{ fontSize: 12, fontWeight: 600, color: '#64748b' }}>Add Pattern</span>
+                <Plus size={15} className="text-slate-400" />
+                <span className="text-sm font-semibold text-slate-500">Add Pattern</span>
               </button>
 
               {/* Messages */}
               {error && (
-                <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, backgroundColor: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.15)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <AlertCircle size={13} style={{ color: '#ef4444', flexShrink: 0 }} />
-                  <span style={{ fontSize: 11, color: '#fca5a5' }}>{error}</span>
+                <div className="mt-4 px-4 py-3.5 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2">
+                  <AlertCircle size={14} className="text-red-500 shrink-0" />
+                  <span className="text-xs text-red-600 font-semibold">{error}</span>
                 </div>
               )}
 
               {success && (
-                <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, backgroundColor: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.15)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <CheckCircle2 size={13} style={{ color: '#22c55e', flexShrink: 0 }} />
-                  <span style={{ fontSize: 11, color: '#86efac' }}>{success}</span>
+                <div className="mt-4 px-4 py-3.5 rounded-lg bg-green-50 border border-green-200 flex items-center gap-2">
+                  <CheckCircle2 size={14} className="text-green-600 shrink-0" />
+                  <span className="text-xs text-green-700 font-semibold">{success}</span>
                 </div>
               )}
 
               {/* Help note */}
-              <div style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.01)', border: '1px solid rgba(255,255,255,0.04)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                <Info size={12} style={{ color: '#334155', flexShrink: 0, marginTop: 1 }} />
-                <div>
-                  <p style={{ margin: 0, fontSize: 10, color: '#475569', lineHeight: 1.5 }}>
-                    The <strong style={{ color: '#64748b' }}>default pattern</strong> (⭐) is auto-selected when creating new accounts.
-                    Admins can still choose a different suggestion or type a custom username.
-                  </p>
-                </div>
+              <div className="mt-4 flex gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                <Info size={14} className="text-slate-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-slate-500 leading-relaxed m-0">
+                  The <strong className="text-slate-700">default pattern</strong> is auto-selected when creating new accounts.
+                  Admins can still choose a different suggestion or type a custom username.
+                </p>
               </div>
             </>
           )}
         </div>
 
         {/* Footer */}
-        <div style={{ padding: '14px 24px', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, backgroundColor: 'rgba(0,0,0,0.15)' }}>
+        <div className="flex justify-between items-center px-7 py-5 border-t border-slate-200 shrink-0 bg-slate-50/80">
           <div>
             {hasChanges && (
               <button
                 type="button"
                 onClick={handleReset}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)', backgroundColor: 'transparent', cursor: 'pointer', transition: 'all 0.15s' }}
-                onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; }}
-                onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-white cursor-pointer text-slate-500 text-xs font-semibold hover:bg-slate-50 transition-colors"
               >
-                <RotateCcw size={12} style={{ color: '#475569' }} />
-                <span style={{ fontSize: 11, fontWeight: 600, color: '#475569' }}>Reset</span>
+                <RotateCcw size={12} /> Reset
               </button>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="flex items-center gap-3">
             <button
               onClick={onClose}
-              style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', backgroundColor: 'transparent', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#94a3b8', transition: 'all 0.15s' }}
-              onMouseEnter={e => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.04)'; }}
-              onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+              className="px-6 py-2.5 rounded-lg bg-white text-slate-800 text-sm font-bold border border-slate-300 cursor-pointer hover:bg-slate-50 transition-colors"
             >
               Close
             </button>
@@ -460,18 +441,14 @@ export default function UsernameConfigModal({ open, onClose }: Props) {
             <button
               onClick={handleSave}
               disabled={saving || loading || patterns.length === 0 || !hasChanges}
-              style={{
-                padding: '8px 20px', borderRadius: 8, border: 'none',
-                background: saving || loading || !hasChanges ? 'rgba(255,255,255,0.06)' : 'linear-gradient(135deg, #7c3aed, #6366f1)',
-                cursor: saving || loading || !hasChanges ? 'not-allowed' : 'pointer',
-                fontSize: 12, fontWeight: 700,
-                color: saving || loading || !hasChanges ? '#334155' : '#fff',
-                display: 'flex', alignItems: 'center', gap: 6,
-                transition: 'all 0.15s',
-                opacity: saving || loading || !hasChanges ? 0.5 : 1,
-              }}
+              className={`px-7 py-2.5 rounded-lg text-sm font-bold border-none flex items-center gap-2 transition-colors ${
+                saving || loading || !hasChanges
+                  ? 'bg-slate-300 text-white cursor-not-allowed'
+                  : 'bg-[#0a0f1a] text-white cursor-pointer hover:bg-slate-800'
+              }`}
             >
-              {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+              {saving && <Loader2 size={14} className="animate-spin" />}
+              <Save size={14} />
               Save
             </button>
           </div>

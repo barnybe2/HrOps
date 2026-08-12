@@ -6,31 +6,37 @@ import {
   Get,
   Delete,
   Param,
+  Query,
   Req,
   Headers,
   UseGuards,
   UseFilters,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import express from 'express';
+import * as bcrypt from 'bcrypt';
 
 import { AuthService } from './auth.service';
+import { ActivationTokenService } from './services/activation-token.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AuthExceptionFilter } from './exceptions/auth-exception.filter';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 
-// DTOs
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { LogoutDto } from './dto/logout.dto';
+import {
+  ValidateTokenDto,
+  ActivateAccountDto,
+  ResendActivationDto,
+} from './dto/activation.dto';
 
-// Interfaces
 import type { AuthUser } from './interfaces/auth.interfaces';
 
-// Responses
 import {
   BaseResponse,
   LoginResponse,
@@ -42,9 +48,6 @@ import {
   SessionRevokeResponse,
 } from './responses/auth.responses';
 
-// =========================
-// HELPER: EXTRACT CLIENT IP
-// =========================
 function extractIp(
   req: express.Request,
   xForwardedFor?: string,
@@ -70,7 +73,10 @@ function extractIp(
 @Controller('auth')
 @UseFilters(AuthExceptionFilter)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly activationTokenService: ActivationTokenService,
+  ) {}
 
   // =========================
   // LOGIN
@@ -235,5 +241,127 @@ export class AuthController {
   @Get('role-permissions/:roleCode')
   async getRolePermissionsByCode(@Param('roleCode') roleCode: string) {
     return this.authService.getPermissionsByRoleCode(roleCode);
+  }
+
+  // =========================
+  // ACTIVATION: VALIDATE TOKEN
+  // =========================
+  @Public()
+  @Get('activate/validate')
+  @HttpCode(HttpStatus.OK)
+  async validateActivationToken(@Query('token') token: string) {
+    if (!token) {
+      throw new BadRequestException('Token is required');
+    }
+
+    const result = await this.activationTokenService.validateToken(token);
+
+    return {
+      success: true,
+      data: result,
+    };
+  }
+
+  // =========================
+  // ACTIVATION: ACTIVATE ACCOUNT (SET PASSWORD)
+  // =========================
+  @Public()
+  @Post('activate')
+  @HttpCode(HttpStatus.OK)
+  async activateAccount(
+    @Body() dto: ActivateAccountDto,
+    @Req() req: express.Request,
+    @Headers('x-forwarded-for') xForwardedFor?: string,
+    @Headers('x-real-ip') xRealIp?: string,
+  ) {
+    if (dto.password !== dto.confirmPassword) {
+      throw new BadRequestException('Passwords do not match');
+    }
+
+    const ipAddress = extractIp(req, xForwardedFor, xRealIp);
+    const userAgent = req.headers['user-agent'] ?? 'UNKNOWN';
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+
+    const result = await this.activationTokenService.activateAccount(
+      dto.token,
+      passwordHash,
+      { ipAddress, userAgent },
+    );
+
+    return {
+      success: true,
+      message: 'Account activated successfully. You can now login.',
+      data: {
+        userId: result.userId,
+        username: result.username,
+      },
+    };
+  }
+
+  // =========================
+  // ACTIVATION: RESEND EMAIL (ADMIN)
+  // =========================
+  @UseGuards(JwtAuthGuard)
+  @Post('activate/resend')
+  @HttpCode(HttpStatus.OK)
+  async resendActivationEmail(
+    @Body() dto: ResendActivationDto,
+    @CurrentUser('userId') actorUserId: string,
+    @CurrentUser('username') actorUsername: string,
+    @Req() req: express.Request,
+    @Headers('x-forwarded-for') xForwardedFor?: string,
+    @Headers('x-real-ip') xRealIp?: string,
+  ) {
+    const ipAddress = extractIp(req, xForwardedFor, xRealIp);
+    const userAgent = req.headers['user-agent'] ?? 'UNKNOWN';
+
+    const result = await this.activationTokenService.resendActivationEmail(
+      dto.userId,
+      {
+        userId: actorUserId,
+        username: actorUsername,
+        ipAddress,
+        userAgent,
+      },
+    );
+
+    return {
+      success: true,
+      message: result.message,
+      data: {
+        emailSent: result.emailSent,
+        expiresAt: result.expiresAt,
+      },
+    };
+  }
+
+  // =========================
+  // ACTIVATION: GET STATUS (ADMIN)
+  // =========================
+  @UseGuards(JwtAuthGuard)
+  @Get('activate/status/:userId')
+  async getActivationStatus(@Param('userId') userId: string) {
+    const status =
+      await this.activationTokenService.getActivationStatus(userId);
+
+    return {
+      success: true,
+      data: status,
+    };
+  }
+
+  // =========================
+  // ACTIVATION: GET INVITED USERS (ADMIN)
+  // =========================
+  @UseGuards(JwtAuthGuard)
+  @Get('invited-users')
+  async getInvitedUsers() {
+    const users = await this.activationTokenService.getInvitedUsers();
+
+    return {
+      success: true,
+      data: users,
+    };
   }
 }

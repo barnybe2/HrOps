@@ -27,7 +27,7 @@ export default function DashboardPage() {
       return;
     }
 
-    if (role === 'EMP') {
+    if (role === 'UESER_EMP') {
       router.replace('/dashboard/user');
       return;
     }

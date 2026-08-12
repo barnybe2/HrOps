@@ -8,11 +8,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ActivationTokenService } from '../auth/services/activation-token.service';
 import { AssignOnboardingDto } from './dto/assign-onboarding.dto';
 import { AdminTaskCompletionDto } from './dto/admin-task-completion.dto';
 import { ITTaskCompletionDto } from './dto/it-task-completion.dto';
 import { UsernameConfigDto } from './dto/username-config.dto';
-import * as bcrypt from 'bcrypt';
+import * as crypto from 'crypto';
 
 const DEFAULT_USERNAME_PATTERNS = [
   { code: 'FIRST_DOT_LAST', label: 'firstname.lastname', pattern: '{firstName}.{lastName}', is_default: true },
@@ -56,12 +57,19 @@ export class OnboardingExecutionService {
   private readonly logger = new Logger(OnboardingExecutionService.name);
   private usernameConfig: UsernameConfigDto = { patterns: DEFAULT_USERNAME_PATTERNS, default_pattern_code: 'FIRST_DOT_LAST' };
 
-  constructor(private readonly prisma: PrismaService, private readonly auditService: AuditService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+    private readonly activationTokenService: ActivationTokenService,
+  ) {
     this.loadUsernameConfigFromDB();
   }
 
   private async findUserByEmployeeId(employeeId: string) {
-    return this.prisma.users.findUnique({ where: { employee_id: employeeId }, select: { id: true, username: true, role_id: true } });
+    return this.prisma.users.findUnique({
+      where: { employee_id: employeeId },
+      select: { id: true, username: true, role_id: true, account_status: true },
+    });
   }
 
   private async findUserByUsername(username: string) {
@@ -192,9 +200,10 @@ export class OnboardingExecutionService {
     return { isAdmin, isITDepartment, hasAdminAccess: isAdmin || hasManageUsersPermission || isITDepartment, hasManageUsersPermission, roleCode: user.roles?.code ?? undefined, roleName: user.roles?.name ?? undefined, departmentCode: dc || undefined, departmentName: dn || undefined };
   }
 
-  private generateTempPassword(): string {
-    const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%';
-    let p = ''; for (let i = 0; i < 12; i++) p += c.charAt(Math.floor(Math.random() * c.length)); return p;
+  private generateRandomPasswordHash(): string {
+    const randomPassword = crypto.randomBytes(32).toString('hex');
+    const bcrypt = require('bcrypt');
+    return bcrypt.hashSync(randomPassword, 10);
   }
 
   private getDependencyTypeLabel(type: string): string {
@@ -255,7 +264,7 @@ export class OnboardingExecutionService {
     return result;
   }
 
-  private async recalculateDependentsInTx(tx: any, onboardingId: string, changedProgramTaskId: string, now: Date, empName?: string) {
+    private async recalculateDependentsInTx(tx: any, onboardingId: string, changedProgramTaskId: string, now: Date, empName?: string) {
     const dependents = await this.findDependentsInTx(tx, changedProgramTaskId);
     if (dependents.length === 0) return;
     const depPtIds = dependents.map((d) => d.onboarding_program_task_id);
@@ -293,6 +302,8 @@ export class OnboardingExecutionService {
       }
     }
   }
+
+
 
   private async checkAndCompleteOnboardingInTx(tx: any, onboardingId: string, now: Date, coordEmpId?: string, empName?: string) {
     const all = await tx.employee_onboarding_tasks.findMany({ where: { employee_onboarding_id: onboardingId }, select: { status: true } });
@@ -419,41 +430,90 @@ export class OnboardingExecutionService {
     if (employee?.id && canPerformAdminAction) { try { usernameSuggestions = await this.getUsernameSuggestions(employee.id); } catch { /* silent */ } }
     const dependencyCheck = await this.checkTaskDependencies(task.employee_onboarding_id, task.onboarding_program_task_id);
     if (task.is_blocked !== dependencyCheck.isBlocked) await this.prisma.employee_onboarding_tasks.update({ where: { id: taskId }, data: { is_blocked: dependencyCheck.isBlocked, updated_at: new Date() } });
-    return { taskId, taskTypeCode: task.onboarding_program_tasks?.onboarding_task_types?.code, taskTypeName: task.onboarding_program_tasks?.onboarding_task_types?.name, ownerNodeId: task.organization_nodes?.id, ownerNodeCode: task.organization_nodes?.code, ownerNodeName: task.organization_nodes?.name, userAccess, canPerformAdminAction, dependencies: dependencyCheck, employee: employee ? { id: employee.id, fullName: employee.full_name, firstName: employee.first_name, middleName: employee.middle_name, lastName: employee.last_name, employeeCode: employee.employee_code, email: employee.email } : null, usernameSuggestions, existingUser: existingUser ? { id: existingUser.id, username: existingUser.username, hasAccount: true } : { hasAccount: false } };
+    return {
+      taskId, taskTypeCode: task.onboarding_program_tasks?.onboarding_task_types?.code, taskTypeName: task.onboarding_program_tasks?.onboarding_task_types?.name,
+      ownerNodeId: task.organization_nodes?.id, ownerNodeCode: task.organization_nodes?.code, ownerNodeName: task.organization_nodes?.name,
+      userAccess, canPerformAdminAction, dependencies: dependencyCheck,
+      employee: employee ? { id: employee.id, fullName: employee.full_name, firstName: employee.first_name, middleName: employee.middle_name, lastName: employee.last_name, employeeCode: employee.employee_code, email: employee.email } : null,
+      usernameSuggestions,
+      existingUser: existingUser ? { id: existingUser.id, username: existingUser.username, accountStatus: existingUser.account_status, hasAccount: true } : { hasAccount: false },
+    };
   }
 
-  async adminCompleteTask(taskId: string, dto: AdminTaskCompletionDto, actor?: { userId?: string; username?: string }) {
+  async adminCompleteTask(taskId: string, dto: AdminTaskCompletionDto, actor?: { userId?: string; username?: string; ipAddress?: string; userAgent?: string }) {
     const task = await this.prisma.employee_onboarding_tasks.findUnique({
       where: { id: taskId },
-      select: { id: true, employee_onboarding_id: true, onboarding_program_task_id: true, status: true, employee_onboarding: { select: { id: true, coordinator_employee_id: true, employees_employee_onboarding_employee_idToemployees: { select: { id: true, full_name: true, employee_code: true, email: true } }, onboarding_programs: { select: { name: true } } } }, onboarding_program_tasks: { select: { onboarding_task_types: { select: { name: true, code: true, owner_node_id: true } } } } },
+      select: {
+        id: true, employee_onboarding_id: true, onboarding_program_task_id: true, status: true,
+        employee_onboarding: {
+          select: { id: true, coordinator_employee_id: true,
+            employees_employee_onboarding_employee_idToemployees: { select: { id: true, full_name: true, first_name: true, employee_code: true, email: true, positions: { select: { title: true } }, organization_nodes: { select: { name: true } } } },
+            onboarding_programs: { select: { name: true } },
+          },
+        },
+        onboarding_program_tasks: { select: { onboarding_task_types: { select: { name: true, code: true, owner_node_id: true } } } },
+      },
     });
     if (!task) throw new NotFoundException('Onboarding task not found');
+
     const depCheck = await this.checkTaskDependencies(task.employee_onboarding_id, task.onboarding_program_task_id);
     if (!depCheck.canComplete) { const b = depCheck.incompleteDependencies.filter((d) => d.blocksCompletion).map((d) => `"${d.taskName}"`).join(', '); throw new BadRequestException(`Blocked by: ${b}`); }
+
     if (actor?.userId) { const a = await this.isUserAdminOrIT(actor.userId); if (!a.hasAdminAccess) throw new ForbiddenException('No admin permission'); }
+
     const employee = task.employee_onboarding?.employees_employee_onboarding_employee_idToemployees;
     if (!employee) throw new BadRequestException('Employee not found');
+
     const ea = await this.findUserByEmployeeId(employee.id);
     if (ea) throw new ConflictException(`Account exists: ${ea.username}`);
+
     if (await this.findUserByUsername(dto.username)) throw new ConflictException(`Username "${dto.username}" taken`);
+
     if (dto.email) { const ec = await this.findEmailConflict(dto.email, employee.id); if (ec) throw new ConflictException(`Email "${dto.email}" assigned`); }
+
     const role = await this.findActiveRole(dto.role_id);
     if (!role) throw new NotFoundException('Role not found');
     if (!role.is_active) throw new BadRequestException('Role inactive');
+
     const actorEmpId = await this.resolveActorEmployeeId(actor?.userId);
     const now = new Date();
-    const pwHash = await bcrypt.hash(this.generateTempPassword(), 10);
     const empName = employee.full_name || 'Employee';
-    return this.prisma.$transaction(async (tx) => {
-      if (dto.email) await tx.employees.update({ where: { id: employee.id }, data: { email: dto.email, updated_at: now } });
-      const newUser = await tx.users.create({ data: { employee_id: employee.id, username: dto.username, password_hash: pwHash, role_id: dto.role_id, must_change_password: true, is_active: true, is_email_verified: false, login_attempt_count: 0, is_locked: false } });
-      await tx.employee_onboarding_tasks.update({ where: { id: taskId }, data: { status: 'COMPLETED', completion_percentage: 100, completion_remarks: dto.remarks || `Account: ${dto.username}, Role: ${role.name}`, completed_date: now, completed_by: actorEmpId, is_blocked: false, updated_at: now } });
+    const empEmail = dto.email || employee.email;
+
+    if (!empEmail) throw new BadRequestException('Employee email is required to send activation link');
+
+    const pwHash = this.generateRandomPasswordHash();
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (dto.email) { await tx.employees.update({ where: { id: employee.id }, data: { email: dto.email.toLowerCase().trim(), updated_at: now } }); }
+
+      const newUser = await tx.users.create({
+        data: { employee_id: employee.id, username: dto.username, password_hash: pwHash, role_id: dto.role_id, must_change_password: true, is_active: true, is_email_verified: false, login_attempt_count: 0, is_locked: false, account_status: 'INVITED' },
+      });
+
+      await tx.employee_onboarding_tasks.update({
+        where: { id: taskId },
+        data: { status: 'COMPLETED', completion_percentage: 100, completion_remarks: dto.remarks || `Account created: ${dto.username}, Role: ${role.name}. Activation email sent.`, completed_date: now, completed_by: actorEmpId, is_blocked: false, updated_at: now },
+      });
+
       await this.recalculateDependentsInTx(tx, task.employee_onboarding_id, task.onboarding_program_task_id, now, empName);
       await this.checkAndCompleteOnboardingInTx(tx, task.employee_onboarding_id, now, task.employee_onboarding?.coordinator_employee_id ?? undefined, empName);
-      await tx.notifications.create({ data: { recipient_id: newUser.id, recipient_type: 'USER', title: 'System Account Created', message: `Username: "${dto.username}". Change password on first login.`, type: 'SUCCESS', link: '/auth/login', entity_type: 'USER', entity_id: newUser.id } });
-      await tx.audit_logs.create({ data: { user_id: actor?.userId, username: actor?.username, action: 'ADMIN_CREATE_USER_ACCOUNT', entity_type: 'USER', entity_id: newUser.id, new_values: { employee_id: employee.id, employee_name: empName, username: dto.username, role_name: role.name, task_id: taskId } } });
-      return { success: true, user: { id: newUser.id, username: newUser.username, role, email: dto.email || employee.email, must_change_password: true }, message: `Account created for ${empName}` };
+
+      await tx.audit_logs.create({
+        data: { user_id: actor?.userId, username: actor?.username, action: 'ADMIN_CREATE_USER_ACCOUNT', entity_type: 'USER', entity_id: newUser.id, new_values: { employee_id: employee.id, employee_name: empName, username: dto.username, role_name: role.name, task_id: taskId, email: empEmail } },
+      });
+
+      return { newUser, empEmail };
     });
+
+    const emailResult = await this.activationTokenService.sendActivationEmail(result.newUser.id, { userId: actor?.userId, username: actor?.username, ipAddress: actor?.ipAddress, userAgent: actor?.userAgent }, false);
+
+    return {
+      success: true,
+      user: { id: result.newUser.id, username: result.newUser.username, role, email: result.empEmail, accountStatus: 'INVITED' },
+      activation: { emailSent: emailResult.emailSent, message: emailResult.message, expiresAt: emailResult.expiresAt },
+      message: emailResult.emailSent ? `Account created for ${empName}. Activation email sent to ${result.empEmail}.` : `Account created for ${empName}. ${emailResult.message}`,
+    };
   }
 
   async itCompleteTask(taskId: string, dto: ITTaskCompletionDto, actor?: { userId?: string; username?: string }) {
@@ -497,6 +557,14 @@ export class OnboardingExecutionService {
     });
   }
 
+  async resendActivationEmail(userId: string, actor?: { userId?: string; username?: string; ipAddress?: string; userAgent?: string }) {
+    return this.activationTokenService.resendActivationEmail(userId, actor);
+  }
+
+  async getActivationStatus(userId: string) {
+    return this.activationTokenService.getActivationStatus(userId);
+  }
+
   async getITDepartmentTasks(userId: string) {
     const ua = await this.isUserAdminOrIT(userId);
     if (!ua.hasAdminAccess) return { tasks: [], hasAccess: false, message: 'No access' };
@@ -513,7 +581,7 @@ export class OnboardingExecutionService {
       if (t.is_blocked !== dc.isBlocked) await this.prisma.employee_onboarding_tasks.update({ where: { id: t.id }, data: { is_blocked: dc.isBlocked, updated_at: new Date() } });
       const emp = t.employee_onboarding?.employees_employee_onboarding_employee_idToemployees;
       const eu = emp?.id ? await this.findUserByEmployeeId(emp.id) : null;
-      enriched.push({ ...t, is_blocked: dc.isBlocked, dependencyCheck: dc, existingUser: eu ? { id: eu.id, username: eu.username, hasAccount: true } : { hasAccount: false } });
+      enriched.push({ ...t, is_blocked: dc.isBlocked, dependencyCheck: dc, existingUser: eu ? { id: eu.id, username: eu.username, accountStatus: eu.account_status, hasAccount: true } : { hasAccount: false } });
     }
     return { tasks: enriched, hasAccess: true, totalCount: enriched.length, itNodeIds: itIds };
   }
@@ -542,6 +610,30 @@ export class OnboardingExecutionService {
     return { user_id: userId, employee: emp, admin_access: aa };
   }
 
+  async getInvitedUsers() {
+    const users = await this.prisma.users.findMany({
+      where: { account_status: 'INVITED', is_active: true },
+      select: {
+        id: true, username: true,
+        employees: { select: { full_name: true, email: true } },
+        user_activation_tokens: { orderBy: { created_at: 'desc' }, take: 1, select: { created_at: true, expires_at: true, used_at: true, revoked_at: true } },
+      },
+      orderBy: { created_at: 'desc' },
+    });
+
+    return users.map((u) => {
+      const lastToken = u.user_activation_tokens?.[0];
+      const tokenExpired = lastToken ? (lastToken.expires_at < new Date() && !lastToken.used_at) : true;
+      return {
+        id: u.id, username: u.username,
+        email: u.employees?.email || null,
+        employeeName: u.employees?.full_name || null,
+        lastActivationSentAt: lastToken?.created_at?.toISOString() || null,
+        tokenExpired,
+      };
+    });
+  }
+
   async assignOnboarding(dto: AssignOnboardingDto, actor?: { userId?: string; username?: string }) {
     const employee = await this.prisma.employees.findUnique({ where: { id: dto.employee_id }, select: { id: true, full_name: true, employee_code: true, hire_date: true, organization_node_id: true, is_active: true } });
     if (!employee) throw new NotFoundException('Employee not found');
@@ -550,7 +642,16 @@ export class OnboardingExecutionService {
     if (existing) throw new ConflictException('Active onboarding exists');
     const program = await this.prisma.onboarding_programs.findUnique({
       where: { id: dto.onboarding_program_id },
-      include: { onboarding_program_tasks: { include: { onboarding_task_types: { include: { organization_nodes: { select: { id: true, name: true } }, task_priorities: { select: { id: true, name: true, code: true, color: true } } } }, onboarding_program_task_dependencies_onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks: { select: { depends_on_program_task_id: true, dependency_type: true } } }, orderBy: { sequence_no: 'asc' } }, onboarding_program_document_requirements: { include: { document_types: true } } },
+      include: {
+        onboarding_program_tasks: {
+          include: {
+            onboarding_task_types: { include: { organization_nodes: { select: { id: true, name: true } }, task_priorities: { select: { id: true, name: true, code: true, color: true } } } },
+            onboarding_program_task_dependencies_onboarding_program_task_dependencies_onboarding_program_task_idToonboarding_program_tasks: { select: { depends_on_program_task_id: true, dependency_type: true } },
+          },
+          orderBy: { sequence_no: 'asc' },
+        },
+        onboarding_program_document_requirements: { include: { document_types: true } },
+      },
     });
     if (!program) throw new NotFoundException('Program not found');
     if (!program.is_active) throw new BadRequestException('Program inactive');
@@ -558,8 +659,11 @@ export class OnboardingExecutionService {
     const startDate = dto.start_date ? new Date(dto.start_date) : new Date(employee.hire_date);
     const target = this.addDays(startDate, program.duration_days);
     const coordId = dto.coordinator_employee_id || program.onboarding_coordinator_employee_id || createdBy;
+
     return this.prisma.$transaction(async (tx) => {
       const onb = await tx.employee_onboarding.create({ data: { employee_id: dto.employee_id, onboarding_program_id: dto.onboarding_program_id, status: 'IN_PROGRESS', start_date: startDate, target_completion_date: target, coordinator_employee_id: coordId, created_by: createdBy } });
+
+      // Create tasks
       for (const pt of program.onboarding_program_tasks) {
         const da = pt.due_after_days || program.duration_days;
         const dd = this.addDays(startDate, da);
@@ -580,9 +684,95 @@ export class OnboardingExecutionService {
           for (const eid of ids) { const u = await tx.users.findFirst({ where: { employee_id: eid, is_active: true }, select: { id: true } }); if (u) await tx.notifications.create({ data: { recipient_id: u.id, recipient_type: 'USER', title: `New Task: ${tn}`, message: msg, type: isBlocked ? 'WARNING' : 'ACTION', link: '/dashboard/notification-center', entity_type: 'EMPLOYEE_ONBOARDING', entity_id: onb.id } }); }
         }
       }
-      for (const dr of program.onboarding_program_document_requirements) { await tx.employee_onboarding_documents.create({ data: { employee_onboarding_id: onb.id, onboarding_program_document_requirement_id: dr.id, status: 'PENDING' } }); }
+
+      // Create documents
+      for (const dr of program.onboarding_program_document_requirements) {
+        await tx.employee_onboarding_documents.create({ data: { employee_onboarding_id: onb.id, onboarding_program_document_requirement_id: dr.id, status: 'PENDING' } });
+      }
+
+      // Create employee onboarding reviews from program review links
+      const programReviewLinks = await tx.onboarding_program_review_links.findMany({
+        where: { onboarding_program_id: dto.onboarding_program_id },
+        include: {
+          review_templates: {
+            select: { id: true, name: true, trigger_after_days: true, trigger_type: true, is_mandatory: true, is_active: true },
+          },
+        },
+      });
+
+      for (const link of programReviewLinks) {
+        const template = link.review_templates;
+        if (!template || !template.is_active) continue;
+
+        const reviewDueDate = this.addDays(startDate, template.trigger_after_days || 30);
+
+        const existingReview = await tx.employee_onboarding_reviews.findFirst({
+          where: { employee_onboarding_id: onb.id, review_template_id: template.id },
+        });
+
+        if (!existingReview) {
+          await tx.employee_onboarding_reviews.create({
+            data: {
+              employee_onboarding_id: onb.id,
+              review_template_id: template.id,
+              due_date: reviewDueDate,
+              status: 'NOT_STARTED',
+            },
+          });
+          this.logger.log(`Created review "${template.name}" for onboarding ${onb.id}, due: ${reviewDueDate.toISOString()}`);
+        }
+      }
+
+      // Fallback: Also check review_template_questions with responding_program_task_id
+      const programTaskIds = program.onboarding_program_tasks.map((pt: any) => pt.id);
+      if (programTaskIds.length > 0) {
+        const linkedQuestions = await tx.review_template_questions.findMany({
+          where: { responding_program_task_id: { in: programTaskIds } },
+          select: { review_template_id: true },
+        });
+
+        const linkedTemplateIds = [...new Set(linkedQuestions.map((q: any) => q.review_template_id))];
+
+        for (const templateId of linkedTemplateIds) {
+          const existingReview = await tx.employee_onboarding_reviews.findFirst({
+            where: { employee_onboarding_id: onb.id, review_template_id: templateId },
+          });
+
+          if (!existingReview) {
+            const template = await tx.review_templates.findUnique({
+              where: { id: templateId },
+              select: { trigger_after_days: true, is_active: true, name: true },
+            });
+
+            if (template && template.is_active) {
+              const reviewDueDate = this.addDays(startDate, template.trigger_after_days || 30);
+
+              await tx.employee_onboarding_reviews.create({
+                data: {
+                  employee_onboarding_id: onb.id,
+                  review_template_id: templateId,
+                  due_date: reviewDueDate,
+                  status: 'NOT_STARTED',
+                },
+              });
+              this.logger.log(`Created review "${template.name}" (fallback) for onboarding ${onb.id}, due: ${reviewDueDate.toISOString()}`);
+            }
+          }
+        }
+      }
+
+      // Audit log
       await tx.audit_logs.create({ data: { user_id: actor?.userId, username: actor?.username, action: 'ASSIGN_ONBOARDING', entity_type: 'EMPLOYEE_ONBOARDING', entity_id: onb.id, new_values: { employee_name: employee.full_name, program_name: program.name, tasks: program.onboarding_program_tasks.length } } });
-      return tx.employee_onboarding.findUnique({ where: { id: onb.id }, include: { employees_employee_onboarding_employee_idToemployees: { select: { id: true, full_name: true, employee_code: true, email: true, hire_date: true } }, onboarding_programs: { select: { id: true, code: true, name: true, duration_days: true, version_no: true } }, employee_onboarding_tasks: { include: { onboarding_program_tasks: { include: { onboarding_task_types: true } } } } } });
+
+      return tx.employee_onboarding.findUnique({
+        where: { id: onb.id },
+        include: {
+          employees_employee_onboarding_employee_idToemployees: { select: { id: true, full_name: true, employee_code: true, email: true, hire_date: true } },
+          onboarding_programs: { select: { id: true, code: true, name: true, duration_days: true, version_no: true } },
+          employee_onboarding_tasks: { include: { onboarding_program_tasks: { include: { onboarding_task_types: true } } } },
+          employee_onboarding_reviews: { include: { review_templates: { select: { id: true, name: true, trigger_after_days: true } } } },
+        },
+      });
     });
   }
 
