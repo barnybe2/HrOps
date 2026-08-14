@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Logger,
 } from '@nestjs/common';
 import { promises as fs } from 'fs';
 import { join } from 'path';
@@ -15,8 +16,18 @@ import { FILE_UPLOAD_CONFIG } from './file-upload.config';
 import { UploadDocumentDto } from './dto/upload-document.dto';
 import { ReviewDocumentDto } from './dto/review-document.dto';
 
+type OnboardingDocumentStatus =
+  | 'PENDING'
+  | 'UPLOADED'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WAIVED';
+
 @Injectable()
 export class EmployeeDocumentsService {
+  private readonly logger = new Logger(EmployeeDocumentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
@@ -36,6 +47,247 @@ export class EmployeeDocumentsService {
     });
 
     return user?.employee_id || undefined;
+  }
+
+  // =========================
+  // MAP EMPLOYEE DOCUMENT STATUS TO ONBOARDING STATUS
+  // Constraint-safe: only returns PENDING | UPLOADED | APPROVED | REJECTED
+  // =========================
+  private mapToOnboardingDocumentStatus(
+    documentStatus: string,
+  ): OnboardingDocumentStatus {
+    switch (documentStatus) {
+      case 'APPROVED':
+        return 'APPROVED';
+      case 'REJECTED':
+        return 'REJECTED';
+      case 'PENDING':
+      default:
+        return 'UPLOADED';
+    }
+  }
+
+  // =========================
+  // SYNC DOCUMENT WITH ONBOARDING
+  // =========================
+  private async syncWithOnboarding(
+    employeeId: string,
+    documentTypeId: string,
+    employeeDocumentId: string,
+    documentStatus: string,
+    options?: {
+      reviewerEmployeeId?: string;
+      remarks?: string | null;
+    },
+  ): Promise<void> {
+    try {
+      // Find ALL active onboardings for this employee (DRAFT or IN_PROGRESS)
+      const activeOnboardings = await this.prisma.employee_onboarding.findMany({
+        where: {
+          employee_id: employeeId,
+          status: { in: ['DRAFT', 'IN_PROGRESS'] },
+        },
+        select: { id: true },
+      });
+
+      if (!activeOnboardings.length) {
+        this.logger.debug(
+          `syncWithOnboarding: No active onboarding for employee ${employeeId}`,
+        );
+        return;
+      }
+
+      const onboardingIds = activeOnboardings.map(o => o.id);
+
+      // Strategy 1: Match by document_type_id through the requirement relation
+      let onboardingDocuments =
+        await this.prisma.employee_onboarding_documents.findMany({
+          where: {
+            employee_onboarding_id: { in: onboardingIds },
+            onboarding_program_document_requirements: {
+              document_type_id: documentTypeId,
+            },
+          },
+          include: {
+            onboarding_program_document_requirements: {
+              include: {
+                document_types: { select: { id: true, name: true } },
+              },
+            },
+          },
+        });
+
+      // Strategy 2: If no match by type, try matching by existing employee_document_id
+      // This handles re-uploads where the document_type might have been linked before
+      if (!onboardingDocuments.length) {
+        this.logger.debug(
+          `syncWithOnboarding: No match by document_type_id ${documentTypeId}, trying by employee_document_id ${employeeDocumentId}`,
+        );
+
+        onboardingDocuments =
+          await this.prisma.employee_onboarding_documents.findMany({
+            where: {
+              employee_onboarding_id: { in: onboardingIds },
+              employee_document_id: employeeDocumentId,
+            },
+            include: {
+              onboarding_program_document_requirements: {
+                include: {
+                  document_types: { select: { id: true, name: true } },
+                },
+              },
+            },
+          });
+      }
+
+      // Strategy 3: Direct join query as final fallback
+      if (!onboardingDocuments.length) {
+        this.logger.debug(
+          `syncWithOnboarding: No match by employee_document_id either, trying raw requirement lookup`,
+        );
+
+        // Find all requirements for these onboardings that match the document type
+        const matchingRequirements =
+          await this.prisma.onboarding_program_document_requirements.findMany({
+            where: {
+              document_type_id: documentTypeId,
+              onboarding_programs: {
+                employee_onboarding: {
+                  some: {
+                    id: { in: onboardingIds },
+                  },
+                },
+              },
+            },
+            select: { id: true },
+          });
+
+        if (matchingRequirements.length) {
+          const requirementIds = matchingRequirements.map(r => r.id);
+
+          onboardingDocuments =
+            await this.prisma.employee_onboarding_documents.findMany({
+              where: {
+                employee_onboarding_id: { in: onboardingIds },
+                onboarding_program_document_requirement_id: {
+                  in: requirementIds,
+                },
+              },
+              include: {
+                onboarding_program_document_requirements: {
+                  include: {
+                    document_types: { select: { id: true, name: true } },
+                  },
+                },
+              },
+            });
+        }
+      }
+
+      if (!onboardingDocuments.length) {
+        this.logger.warn(
+          `syncWithOnboarding: Could not find any matching onboarding document record. ` +
+          `employeeId=${employeeId}, documentTypeId=${documentTypeId}, ` +
+          `employeeDocumentId=${employeeDocumentId}, onboardingIds=${onboardingIds.join(',')}`,
+        );
+        return;
+      }
+
+      const mappedStatus = this.mapToOnboardingDocumentStatus(documentStatus);
+
+      this.logger.log(
+        `syncWithOnboarding: Updating ${onboardingDocuments.length} onboarding document(s) ` +
+        `to status=${mappedStatus} (from documentStatus=${documentStatus})`,
+      );
+
+      // Update ALL matching onboarding documents
+      for (const onboardingDocument of onboardingDocuments) {
+        const updateData: any = {
+          employee_document_id: employeeDocumentId,
+          status: mappedStatus,
+          updated_at: new Date(),
+        };
+
+        if (mappedStatus === 'APPROVED') {
+          updateData.verified_at = new Date();
+          updateData.verified_by = options?.reviewerEmployeeId || null;
+          updateData.verification_remarks = options?.remarks || null;
+        } else if (mappedStatus === 'REJECTED') {
+          updateData.verified_at = null;
+          updateData.verified_by = options?.reviewerEmployeeId || null;
+          updateData.verification_remarks =
+            options?.remarks || 'Document rejected';
+        } else {
+          // UPLOADED status — clear verification fields
+          updateData.verified_at = null;
+          updateData.verified_by = null;
+          updateData.verification_remarks = null;
+        }
+
+        await this.prisma.employee_onboarding_documents.update({
+          where: { id: onboardingDocument.id },
+          data: updateData,
+        });
+
+        this.logger.log(
+          `syncWithOnboarding: Updated onboarding document ${onboardingDocument.id} ` +
+          `to status=${mappedStatus}, linked employee_document_id=${employeeDocumentId}`,
+        );
+
+        // Notify coordinator when document is uploaded
+        if (mappedStatus === 'UPLOADED') {
+          const onboarding = await this.prisma.employee_onboarding.findUnique({
+            where: { id: onboardingDocument.employee_onboarding_id },
+            select: {
+              coordinator_employee_id: true,
+              employees_employee_onboarding_employee_idToemployees: {
+                select: { full_name: true },
+              },
+            },
+          });
+
+          if (onboarding?.coordinator_employee_id) {
+            const coordUser = await this.prisma.users.findFirst({
+              where: {
+                employee_id: onboarding.coordinator_employee_id,
+                is_active: true,
+              },
+              select: { id: true },
+            });
+
+            if (coordUser) {
+              const empName =
+                onboarding
+                  .employees_employee_onboarding_employee_idToemployees
+                  ?.full_name || 'Employee';
+              const docName =
+                onboardingDocument
+                  .onboarding_program_document_requirements?.document_types
+                  ?.name || 'Document';
+
+              await this.prisma.notifications.create({
+                data: {
+                  recipient_id: coordUser.id,
+                  recipient_type: 'USER',
+                  title: 'Onboarding Document Uploaded',
+                  message: `${empName} has uploaded "${docName}" for onboarding review.`,
+                  type: 'INFO',
+                  link: '/dashboard/hr/onboarding',
+                  entity_type: 'EMPLOYEE_ONBOARDING',
+                  entity_id: onboardingDocument.employee_onboarding_id,
+                },
+              });
+            }
+          }
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `syncWithOnboarding FAILED: employeeId=${employeeId}, ` +
+        `documentTypeId=${documentTypeId}, employeeDocumentId=${employeeDocumentId}`,
+        error instanceof Error ? error.stack : error,
+      );
+    }
   }
 
   // =========================
@@ -59,7 +311,9 @@ export class EmployeeDocumentsService {
             users: {
               is: {
                 roles: {
-                  code: { in: ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'SYS_ADMIN'] },
+                  code: {
+                    in: ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'SYS_ADMIN'],
+                  },
                 },
               },
             },
@@ -103,7 +357,6 @@ export class EmployeeDocumentsService {
     requestingEmployeeId?: string,
     isHrAdmin?: boolean,
   ) {
-    // Non-HR users can only view their own documents
     if (
       !isHrAdmin &&
       requestingEmployeeId &&
@@ -174,7 +427,6 @@ export class EmployeeDocumentsService {
       throw new NotFoundException('Document not found');
     }
 
-    // Strict ownership check
     if (
       !isHrAdmin &&
       requestingEmployeeId &&
@@ -216,7 +468,6 @@ export class EmployeeDocumentsService {
       );
     }
 
-    // NON-HR employees can only upload for themselves
     if (uploadSource === 'EMPLOYEE' && uploaderEmployeeId !== dto.employee_id) {
       throw new ForbiddenException(
         'You can only upload documents for yourself',
@@ -358,7 +609,14 @@ export class EmployeeDocumentsService {
         });
       }
 
-      // Audit
+      // Sync with onboarding required documents
+      await this.syncWithOnboarding(
+        dto.employee_id,
+        dto.document_type_id,
+        document.id,
+        'PENDING',
+      );
+
       await this.auditService.log({
         userId: actor.userId,
         username: actor.username,
@@ -379,11 +637,6 @@ export class EmployeeDocumentsService {
         },
       });
 
-      // =============================================================
-      // FIXED: NOTIFICATIONS
-      // =============================================================
-
-      // Employee uploads → notify HR_ADMIN only
       if (
         uploadSource === 'EMPLOYEE' &&
         uploaderEmployeeId === dto.employee_id
@@ -401,7 +654,6 @@ export class EmployeeDocumentsService {
         });
       }
 
-      // HR uploads on behalf → notify only that employee
       if (
         uploadSource === 'HR_ADMIN' &&
         uploaderEmployeeId !== dto.employee_id
@@ -427,7 +679,7 @@ export class EmployeeDocumentsService {
   }
 
   // =========================
-  // REVIEW DOCUMENT — with notifications
+  // REVIEW DOCUMENT — with notifications + onboarding sync
   // =========================
   async review(
     id: string,
@@ -462,7 +714,22 @@ export class EmployeeDocumentsService {
       },
     });
 
-    // Audit
+    const reviewerEmployeeId = actor.userId
+      ? await this.resolveEmployeeId(actor.userId)
+      : undefined;
+
+    // Sync onboarding document state
+    await this.syncWithOnboarding(
+      document.employee_id,
+      document.document_type_id,
+      document.id,
+      dto.status,
+      {
+        reviewerEmployeeId,
+        remarks: dto.remarks || null,
+      },
+    );
+
     await this.auditService.log({
       userId: actor.userId,
       username: actor.username,
@@ -473,9 +740,6 @@ export class EmployeeDocumentsService {
       newValues: { status: dto.status, remarks: dto.remarks },
     });
 
-    // =============================================================
-    // FIXED: Notify ONLY document owner, NO LINK for status updates
-    // =============================================================
     try {
       const docTypeName = document.document_types?.name || 'Document';
       const employeeId =
@@ -485,7 +749,7 @@ export class EmployeeDocumentsService {
         if (dto.status === 'APPROVED') {
           await this.notificationsService.sendToEmployee({
             employeeId,
-            title: 'Document Approved ✓',
+            title: 'Document Approved',
             message: `Your ${docTypeName} has been approved.${dto.remarks ? ` Remarks: "${dto.remarks}"` : ''}`,
             type: 'SUCCESS',
             link: null,
@@ -759,6 +1023,7 @@ export class EmployeeDocumentsService {
       orderBy: { full_name: 'asc' },
     });
   }
+
   // =========================
   // GET APPROVED DOCUMENTS (FOR HR ADMIN SEARCH)
   // =========================
@@ -818,9 +1083,7 @@ export class EmployeeDocumentsService {
           },
         },
       },
-      orderBy: {
-        updated_at: 'desc',
-      },
+      orderBy: { created_at: 'desc' },
     });
   }
 }

@@ -80,6 +80,21 @@ export interface OnboardingTaskResponse {
   sequenceNo: number;
 }
 
+export interface RequiredDocumentInfo {
+  id: string;
+  documentTypeId: string;
+  documentTypeName: string;
+  documentTypeCode: string;
+  isMandatory: boolean;
+  dueAfterDays: number;
+  dueDate: string | null;
+  remarks: string | null;
+  status: string;
+  employeeDocumentId: string | null;
+  verifiedAt: string | null;
+  verificationRemarks: string | null;
+}
+
 export interface OnboardingDetailsResponse {
   onboarding: {
     id: string;
@@ -115,9 +130,12 @@ export interface OnboardingDetailsResponse {
   };
   documents: {
     total: number;
-    submitted: number;
-    verified: number;
+    uploaded: number;
+    approved: number;
     pending: number;
+    rejected: number;
+    allRequiredApproved: boolean;
+    requiredDocuments: RequiredDocumentInfo[];
   };
 }
 
@@ -171,6 +189,17 @@ export interface ArchivedOnboardingResponse {
   totalReviews: number;
   completedReviews: number;
 }
+
+// ============================================
+// VALID ONBOARDING DOCUMENT STATUS VALUES
+// These are the ONLY values allowed by the DB check constraint
+// PENDING      — not uploaded yet
+// UPLOADED     — file uploaded, waiting for HR review
+// UNDER_REVIEW — HR is reviewing
+// APPROVED     — HR approved
+// REJECTED     — HR rejected
+// WAIVED       — requirement waived
+// ============================================
 
 // ============================================
 // SERVICE
@@ -423,8 +452,19 @@ export class UserOnboardingService {
           ],
         },
         employee_onboarding_documents: {
-          select: {
-            status: true,
+          include: {
+            onboarding_program_document_requirements: {
+              include: {
+                document_types: true,
+              },
+            },
+            employee_documents: {
+              select: {
+                id: true,
+                status: true,
+                file_name: true,
+              },
+            },
           },
         },
       },
@@ -497,16 +537,66 @@ export class UserOnboardingService {
       { total: 0, completed: 0, inProgress: 0, notStarted: 0, blocked: 0, skipped: 0 },
     );
 
-    const docStats = onboarding.employee_onboarding_documents.reduce(
+    // Build detailed document requirements list
+    const startDate = onboarding.start_date;
+    const requiredDocuments: RequiredDocumentInfo[] = onboarding.employee_onboarding_documents.map(doc => {
+      const requirement = doc.onboarding_program_document_requirements;
+      const documentType = requirement?.document_types;
+
+      // Calculate due date based on start_date + due_after_days
+      let dueDate: string | null = null;
+      if (startDate && requirement?.due_after_days !== undefined) {
+        const dueDateObj = new Date(startDate);
+        dueDateObj.setDate(dueDateObj.getDate() + requirement.due_after_days);
+        dueDate = dueDateObj.toISOString();
+      }
+
+      return {
+        id: doc.id,
+        documentTypeId: requirement?.document_type_id || '',
+        documentTypeName: documentType?.name || 'Unknown Document',
+        documentTypeCode: documentType?.code || '',
+        isMandatory: requirement?.is_mandatory ?? true,
+        dueAfterDays: requirement?.due_after_days ?? 0,
+        dueDate,
+        remarks: requirement?.remarks || null,
+        status: doc.status,
+        employeeDocumentId: doc.employee_document_id,
+        verifiedAt: doc.verified_at?.toISOString() || null,
+        verificationRemarks: doc.verification_remarks,
+      };
+    });
+
+    // Calculate document statistics
+    // Uses EXACT status values from the DB check constraint
+    const docStats = requiredDocuments.reduce(
       (acc, doc) => {
         acc.total++;
-        if (doc.status === 'VERIFIED') acc.verified++;
-        else if (doc.status === 'SUBMITTED') acc.submitted++;
-        else acc.pending++;
+        switch (doc.status) {
+          case 'APPROVED':
+            acc.approved++;
+            break;
+          case 'UPLOADED':
+          case 'UNDER_REVIEW':
+            acc.uploaded++;
+            break;
+          case 'REJECTED':
+            acc.rejected++;
+            break;
+          case 'PENDING':
+          default:
+            // PENDING = not yet uploaded, WAIVED or unknown also falls here
+            acc.pending++;
+            break;
+        }
         return acc;
       },
-      { total: 0, submitted: 0, verified: 0, pending: 0 },
+      { total: 0, uploaded: 0, approved: 0, pending: 0, rejected: 0 },
     );
+
+    // Check if all mandatory documents are approved
+    const mandatoryDocs = requiredDocuments.filter(doc => doc.isMandatory);
+    const allRequiredApproved = mandatoryDocs.length > 0 && mandatoryDocs.every(doc => doc.status === 'APPROVED');
 
     const coordinator =
       onboarding.employees_employee_onboarding_coordinator_employee_idToemployees;
@@ -540,7 +630,15 @@ export class UserOnboardingService {
         skippedTasks: taskStats.skipped,
         percentage: taskStats.total > 0 ? Math.round((taskStats.completed / taskStats.total) * 100) : 0,
       },
-      documents: docStats,
+      documents: {
+        total: docStats.total,
+        uploaded: docStats.uploaded,
+        approved: docStats.approved,
+        pending: docStats.pending,
+        rejected: docStats.rejected,
+        allRequiredApproved,
+        requiredDocuments,
+      },
     };
   }
 
